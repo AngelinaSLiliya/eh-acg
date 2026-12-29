@@ -117,6 +117,13 @@ class SearchViewModel(
     private var fallbackFavoritesRevision: Long? = null
 
     /**
+     * 1.2: feedback profile version at the moment of a fallback. Used together
+     * with [fallbackFavoritesRevision] so a NoProfile/NoFavorites fallback
+     * retries once the user adds favorites OR tag preferences/feedback.
+     */
+    private var fallbackProfileVersion: Long? = null
+
+    /**
      * 1.2: the full ranked group pool before any local "not interested" rerank.
      * Kept so undoing a dismissal can restore the hidden group and re-score the
      * pool from the original candidates (zero network).
@@ -220,6 +227,36 @@ class SearchViewModel(
                             applyRecommendationView()
                         }
                     }
+            }
+            // Dedupe settings / blocked groups can change while the
+            // recommendation home is visible; re-apply the local view so the
+            // read-group filter switch and group blocking take effect at once
+            // (zero network).
+            viewModelScope.launch {
+                repository.dedupe?.snapshot?.collect {
+                    val rec = _recommendation.value
+                    if (rec.mode == RecommendationMode.ACTIVE && rec.batch != null) {
+                        applyRecommendationView()
+                    }
+                }
+            }
+            // 1.2 cold start: a NoProfile fallback (no favorites, no liked tag
+            // preferences) must recover once the user adds a tag preference or
+            // feedback. The settings collector above does not fire for feedback
+            // changes, so watch the feedback snapshot here (zero network until a
+            // real profile signal exists).
+            viewModelScope.launch {
+                repository.feedback.collect {
+                    val rec = _recommendation.value
+                    val settings = prefs.recommendSettings.value
+                    if (rec.mode == RecommendationMode.FALLBACK &&
+                        rec.needsPreferences &&
+                        settings.enabled &&
+                        repository.auth.value.isLoggedIn
+                    ) {
+                        enterRecommendationHome(settings)
+                    }
+                }
             }
         }
     }
@@ -645,7 +682,8 @@ class SearchViewModel(
             val fallbackRevision = fallbackFavoritesRevision
             val shouldRetry = rec.needsLogin ||
                 fallbackRevision == null ||
-                repository.favoritesRevision.value != fallbackRevision
+                repository.favoritesRevision.value != fallbackRevision ||
+                fallbackProfileVersion != repository.feedback.value.profileVersion
             if (shouldRetry) {
                 enterRecommendationHome(settings)
             }
@@ -1014,6 +1052,8 @@ class SearchViewModel(
                     loading = false,
                     refreshing = false,
                     batch = batch,
+                    // A new batch supersedes any earlier "not interested" undo.
+                    lastNotInterested = null,
                     // A new generation (manual refresh or the 24h refresh) resets
                     // the rotation to the first batch.
                     rotationOffset = page.offset,
@@ -1089,6 +1129,7 @@ class SearchViewModel(
         // Remember the favorites revision at fallback time so onHomeResumed can
         // retry generation once the user favorites something new.
         fallbackFavoritesRevision = repository.favoritesRevision.value
+        fallbackProfileVersion = repository.feedback.value.profileVersion
         val minRating = _recommendation.value.minRating
         _recommendation.value = RecommendationUiState(
             mode = RecommendationMode.FALLBACK,
@@ -1169,7 +1210,11 @@ class SearchViewModel(
     private fun currentRecommendationExcludedGids(batch: RecommendationBatch?): Set<Long> =
         recommendationExcludedGids(
             batch = batch,
-            readingGids = readingRecommendationGids,
+            readingGids = if (repository.dedupe?.settings?.filterReadGroups == false) {
+                emptySet()
+            } else {
+                readingRecommendationGids
+            },
             knownFavoritedGids = knownFavoritedRecommendationGids,
         )
 

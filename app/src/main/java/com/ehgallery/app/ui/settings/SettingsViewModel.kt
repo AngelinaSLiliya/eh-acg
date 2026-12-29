@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.ehgallery.app.core.toUserMessage
 import com.ehgallery.app.data.EhRepository
 import com.ehgallery.app.data.download.GalleryDownloadState
+import com.ehgallery.app.data.dedupe.DedupeStoreSnapshot
 import com.ehgallery.app.data.local.AppPreferences
 import com.ehgallery.app.data.model.AuthState
 import com.ehgallery.app.data.model.ReaderSettings
@@ -45,6 +46,9 @@ class SettingsViewModel(
     val recommendSettings: StateFlow<RecommendationSettings> = prefs.recommendSettings
     val downloads: StateFlow<Map<String, GalleryDownloadState>> = repository.downloads
     val feedback: StateFlow<FeedbackSnapshot> = repository.feedback
+    /** Dedupe settings / pause state (null when dedupe is unavailable). */
+    val dedupeSnapshot: StateFlow<DedupeStoreSnapshot?> =
+        repository.dedupe?.snapshot ?: MutableStateFlow(null)
 
     private val _diagnostics = MutableStateFlow(DiagnosticsUiState())
     val diagnostics: StateFlow<DiagnosticsUiState> = _diagnostics.asStateFlow()
@@ -231,6 +235,29 @@ class SettingsViewModel(
 
     fun removeTagPreference(fullName: String) {
         repository.removeTagPreference(fullName)
+    }
+
+    /** 1.2 dedupe master switch (search + recommendation folding). */
+    fun setDedupeEnabled(enabled: Boolean) {
+        repository.dedupe?.setEnabled(enabled)
+    }
+
+    /** Whether recommendation generation/live exclusion drops read work groups. */
+    fun setDedupeFilterReadGroups(enabled: Boolean) {
+        repository.dedupe?.setFilterReadGroups(enabled)
+    }
+
+    /** Unblocks every manually blocked work group. */
+    fun unblockAllDedupeGroups() {
+        val dedupe = repository.dedupe ?: return
+        dedupe.snapshot.value.blockedGroupIds.toList().forEach { groupId ->
+            dedupe.setBlocked(groupId, false)
+        }
+    }
+
+    /** Lifts the persisted site-wide pause early (after the user confirms). */
+    fun clearDedupePause() {
+        repository.dedupe?.clearPause()
     }
 
     fun clearImageCache() {

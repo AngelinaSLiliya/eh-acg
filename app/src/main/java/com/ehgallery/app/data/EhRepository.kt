@@ -260,7 +260,12 @@ class EhRepository(
         val key = galleryKey(gid, token)
         val now = System.currentTimeMillis()
         if (!force) {
-            detailCache[key]?.takeIf { now - it.fetchedAt < DETAIL_CACHE_TTL_MS }?.let { return it.detail }
+            detailCache[key]?.takeIf { now - it.fetchedAt < DETAIL_CACHE_TTL_MS }?.let {
+                // Opening the detail page again from the short-lived cache still
+                // counts as a view for the local feedback profile.
+                recordDetailFeedback(it.detail)
+                return it.detail
+            }
         }
         val revisionBefore = _favoritesRevision.value
         val authBefore = _auth.value.isLoggedIn
@@ -439,7 +444,7 @@ class EhRepository(
             )
         }
         _favoritesRevision.update { it + 1 }
-        recordFavoriteFeedback(gid, favorited = category != null)
+        recordFavoriteFeedback(gid, token, favorited = category != null)
     }
 
     suspend fun removeFavorite(gid: Long, token: String) = saveFavorite(gid, token, null, "")
@@ -481,8 +486,8 @@ class EhRepository(
         publishFeedback()
     }
 
-    private fun recordFavoriteFeedback(gid: Long, favorited: Boolean) {
-        val detail = detailCache.values.firstOrNull { it.detail.gid == gid }?.detail
+    private fun recordFavoriteFeedback(gid: Long, token: String, favorited: Boolean) {
+        val detail = detailCache[galleryKey(gid, token)]?.detail
         feedbackStore.recordFavorite(
             gid = gid,
             favorited = favorited,
@@ -727,7 +732,15 @@ class EhRepository(
                 return RecommendationResult.Failure(message)
             }
 
-            val readingGids = prefs.readingHistory.value.map { it.gid }.toSet()
+            // "推荐中过滤已读作品组" (default on) can be switched off in
+            // Settings → 推荐 → 合并重复; when off, read groups stay eligible
+            // (the favorite / includeFavorited rules still apply).
+            val filterReadGroups = dedupeRepository?.settings?.filterReadGroups ?: true
+            val readingGids = if (filterReadGroups) {
+                prefs.readingHistory.value.map { it.gid }.toSet()
+            } else {
+                emptySet()
+            }
             // Locally known favorites (this session + persisted) join the read
             // pool in the engine's favorite pool. includeFavorited=true lets
             // them be recommended even when read; false excludes them. This

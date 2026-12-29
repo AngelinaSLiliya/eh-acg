@@ -104,6 +104,8 @@ import com.ehgallery.app.BuildConfig
 import com.ehgallery.app.R
 import com.ehgallery.app.core.DiagnosticExplanations
 import com.ehgallery.app.data.EhRepository
+import com.ehgallery.app.data.dedupe.DedupeSettings
+import com.ehgallery.app.data.dedupe.DedupeStoreSnapshot
 import com.ehgallery.app.data.local.AppPreferences
 import com.ehgallery.app.data.model.AuthState
 import com.ehgallery.app.data.model.DiagnosticAdvice
@@ -165,6 +167,7 @@ fun SettingsRoute(
     val refreshingProfile by vm.refreshingProfile.collectAsStateWithLifecycle()
     val loggingOut by vm.loggingOut.collectAsStateWithLifecycle()
     val feedback by vm.feedback.collectAsStateWithLifecycle()
+    val dedupeSnapshot by vm.dedupeSnapshot.collectAsStateWithLifecycle()
     val updateState by updateManager.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -257,6 +260,11 @@ fun SettingsRoute(
                             onImportMyTags = vm::importMyTags,
                             onSetTagPreference = vm::setTagPreference,
                             onRemoveTagPreference = vm::removeTagPreference,
+                            dedupeSnapshot = dedupeSnapshot,
+                            onDedupeEnabledChange = vm::setDedupeEnabled,
+                            onDedupeFilterReadChange = vm::setDedupeFilterReadGroups,
+                            onUnblockAllDedupe = vm::unblockAllDedupeGroups,
+                            onClearDedupePause = vm::clearDedupePause,
                         )
                         SettingsPage.NETWORK -> NetworkSection(
                             diagnostics = diagnostics,
@@ -1086,6 +1094,11 @@ private fun RecommendationSection(
     onImportMyTags: () -> Unit,
     onSetTagPreference: (String, TagPreferenceState) -> Unit,
     onRemoveTagPreference: (String) -> Unit,
+    dedupeSnapshot: DedupeStoreSnapshot?,
+    onDedupeEnabledChange: (Boolean) -> Unit,
+    onDedupeFilterReadChange: (Boolean) -> Unit,
+    onUnblockAllDedupe: () -> Unit,
+    onClearDedupePause: () -> Unit,
 ) {
     SettingsSection(title = "推荐", icon = Icons.Outlined.AutoAwesome) {
         RecommendationSwitchRow(
@@ -1136,6 +1149,16 @@ private fun RecommendationSection(
         Spacer(Modifier.height(16.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         Spacer(Modifier.height(16.dp))
+        DedupeSettingsSection(
+            snapshot = dedupeSnapshot,
+            onEnabledChange = onDedupeEnabledChange,
+            onFilterReadChange = onDedupeFilterReadChange,
+            onUnblockAll = onUnblockAllDedupe,
+            onClearPause = onClearDedupePause,
+        )
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        Spacer(Modifier.height(16.dp))
         TagPreferencesSection(
             feedback = feedback,
             loggedIn = loggedIn,
@@ -1147,6 +1170,95 @@ private fun RecommendationSection(
         RecommendationRefreshWarningCard()
         Spacer(Modifier.height(18.dp))
         RecommendationGuide()
+    }
+}
+
+@Composable
+private fun DedupeSettingsSection(
+    snapshot: DedupeStoreSnapshot?,
+    onEnabledChange: (Boolean) -> Unit,
+    onFilterReadChange: (Boolean) -> Unit,
+    onUnblockAll: () -> Unit,
+    onClearPause: () -> Unit,
+) {
+    val settings = snapshot?.settings ?: DedupeSettings()
+    val now = System.currentTimeMillis()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "合并重复（去重）",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        RecommendationSwitchRow(
+            title = "合并重复（搜索与推荐）",
+            description = "按版本链、主标题与附加信息、作者/社团、分类、页数与已加载封面哈希严格合并；关闭后列表不再折叠、不请求 gdata、也不额外计算封面哈希。",
+            checked = settings.enabled,
+            onCheckedChange = onEnabledChange,
+        )
+        Spacer(Modifier.height(10.dp))
+        RecommendationSwitchRow(
+            title = "推荐中过滤已读作品组",
+            description = "开启后，组内任一版本已读即整组不出现在推荐里；关闭后已读作品仍可能被推荐（仍受“推送已收藏作品”等开关影响）。",
+            checked = settings.filterReadGroups,
+            onCheckedChange = onFilterReadChange,
+        )
+        val blockedCount = snapshot?.blockedGroupIds?.size ?: 0
+        if (blockedCount > 0) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "已屏蔽 $blockedCount 个作品组（整组在搜索与推荐中隐藏）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onUnblockAll) {
+                    Text("取消全部屏蔽")
+                }
+            }
+        }
+        val pauseUntil = snapshot?.pauseUntilMs ?: 0L
+        if (pauseUntil > now) {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = "站点请求已暂停",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    val remainingMinutes = ((pauseUntil - now + 59_999L) / 60_000L).coerceAtLeast(1L)
+                    Text(
+                        text = (snapshot?.pauseReason.orEmpty().ifBlank { "站点限速或临时封禁" }) +
+                            " · 约剩余 $remainingMinutes 分钟",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    TextButton(onClick = onClearPause) {
+                        Text("立即恢复请求")
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "人工拆分、合并、屏蔽整组在列表卡片的“同作品 N 个版本”入口中操作；屏蔽组始终在搜索与推荐中整组隐藏。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

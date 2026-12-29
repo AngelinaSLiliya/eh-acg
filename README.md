@@ -15,7 +15,7 @@
 | 文件 | 用途 | 说明 |
 |---|---|---|
 | `dist/EH Acg-1.2.0-release.apk` | **日常安装（推荐）** | 约 13.5 MB（14,126,263 字节）；release 构建（versionCode 13，versionName 1.2.0）；使用本仓库 `signing/` 下的自签名证书（APK Signature Scheme v2）。可直接覆盖安装 1.0.0–1.1.2（同签名）。 |
-| `dist/EH Acg-1.2.0-debug.apk` | 测试/反馈 | 约 20.3 MB（21,279,414 字节）；包名 `com.ehgallery.app.debug`，应用名显示为“EH Acg Debug”，可与正式版共存；debug 构建不启用更新器。 |
+| `dist/EH Acg-1.2.0-debug.apk` | 测试/反馈 | 约 20.3 MB（21,283,505 字节）；包名 `com.ehgallery.app.debug`，应用名显示为“EH Acg Debug”，可与正式版共存；debug 构建不启用更新器。 |
 
 - **产物命名**：交付产物统一以应用名 **EH Acg** 命名：`EH Acg-<版本>-release.apk` / `EH Acg-<版本>-debug.apk`（不再使用 `eh-gallery-` 文件名前缀）。源码目录仍为 `eh-gallery/`，Gradle 根项目名已改为 `EH Acg`；包名 `com.ehgallery.app`、签名文件 `signing/eh-gallery-release.jks` 保持不变——applicationId 与签名不变才能直接覆盖安装 1.0.0–1.1（含 1.1.1 测试版）。
 - 要求：Android 8.0（API 26）及以上；APK 含 `arm64-v8a / armeabi-v7a / x86_64 / x86` 四个 ABI。
@@ -23,8 +23,8 @@
 - **签名**：正式版 APK 使用 `signing/eh-gallery-release.jks` 签名，口令在 `keystore.properties`（两者都已被 `.gitignore` 排除，但仍在本地目录中）。以后升级版本必须使用同一签名；请备份这两个文件，不要公开。
 - 覆盖安装：debug 与 release 的包名不同，可同时安装；release 是日常使用的版本。
 - SHA-256：
-  - release：`3070CC176D3EA711CC301E17915B255CFF7F3552863AD248AA3AE679CDA2CE81`
-  - debug：`5B21355943DC284C566FDB5A9701E6D2C35E9CD463CDE97EB711D7ABD5213917`
+  - release：`6BF932A76CD5C781001A36E0A3EBDDF9A102FDBB9C9ADAA445C78066151B06A1`
+  - debug：`87E929701E654A652FEE12C934E6507411E9030EFF646378DA8CDF0F9D282E25`
 
 ---
 

@@ -207,6 +207,9 @@ fun SearchRoute(
     val refreshConfirmRequired by vm.recommendationRefreshConfirmation.collectAsStateWithLifecycle()
     val recommendIntroDismissed by vm.recommendIntroDismissed.collectAsStateWithLifecycle()
     val history by vm.searchHistory.collectAsStateWithLifecycle()
+    // Global site-request pause (persisted by the dedupe circuit breaker).
+    val dedupePauseSnapshot by (repository.dedupe?.snapshot ?: EMPTY_SEARCH_DEDUPE_SNAPSHOT)
+        .collectAsStateWithLifecycle()
     var showFilters by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
@@ -488,6 +491,27 @@ fun SearchRoute(
                     )
                 },
             )
+            val pauseUntil = dedupePauseSnapshot.pauseUntilMs
+            if (pauseUntil > System.currentTimeMillis()) {
+                val remainingMinutes =
+                    ((pauseUntil - System.currentTimeMillis() + 59_999L) / 60_000L).coerceAtLeast(1L)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ) {
+                    Text(
+                        text = "站点请求已暂停：" +
+                            dedupePauseSnapshot.pauseReason.ifBlank { "站点限速或临时封禁" } +
+                            "（约 $remainingMinutes 分钟后恢复；可在 设置 → 推荐 → 合并重复 提前恢复）",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
             // Page content (everything below the header/panel) is wrapped so the
             // focus-clearing connection only sees content scrolls, never the
             // inline history LazyColumn inside the header.
@@ -1221,12 +1245,21 @@ private fun SearchResults(
     val everVisible = remember(everVisibleCsv) {
         everVisibleCsv.split(',').mapNotNull { it.toLongOrNull() }.toSet()
     }
-    val plan = remember(sortedItems, groupsByGid, everVisibleCsv, dedupeEnabled) {
+    // Manually blocked work groups are hidden as a whole (all members).
+    val blockedGroupIds = dedupeSnapshot.blockedGroupIds
+    val sourceItems = remember(sortedItems, groupsByGid, blockedGroupIds, dedupeEnabled) {
         if (!dedupeEnabled) {
-            DedupeVisibilityPlanner.plan(sortedItems, emptyMap(), emptySet())
+            sortedItems
+        } else {
+            sortedItems.filter { item -> groupsByGid[item.gid]?.id !in blockedGroupIds }
+        }
+    }
+    val plan = remember(sourceItems, groupsByGid, everVisibleCsv, dedupeEnabled) {
+        if (!dedupeEnabled) {
+            DedupeVisibilityPlanner.plan(sourceItems, emptyMap(), emptySet())
         } else {
             DedupeVisibilityPlanner.plan(
-                items = sortedItems,
+                items = sourceItems,
                 groupsByGid = groupsByGid,
                 everVisibleGids = everVisible,
                 mergeEverVisible = false,

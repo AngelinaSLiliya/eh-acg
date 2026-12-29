@@ -3,7 +3,7 @@
     "versionCode":  13,
     "tag":  "v1.2.0",
     "apkAsset":  "EH-Acg-1.2.0-release.apk",
-    "sha256":  "3070cc176d3ea711cc301e17915b255cff7f3552863ad248aa3ae679cda2ce81",
+    "sha256":  "6bf932a76cd5c781001a36e0a3ebddf9a102fdbb9c9adaa445c78066151b06a1",
     "size":  14126263,
     "notes":  "EH Acg 1.2.0：合并重复重做、个性化推荐重做、收藏 Tab/登录同步修复、开屏与启动网络检查、四目标游客诊断、GitHub 发布与更新、下载本地/从头观看、历史与下载。"
 }

@@ -1,5 +1,6 @@
 package com.ehgallery.app.core
 
+import com.ehgallery.app.data.dedupe.PauseException
 import com.ehgallery.app.data.net.EhAuthException
 import com.ehgallery.app.data.net.EhException
 import java.io.IOException
@@ -27,6 +28,7 @@ fun Throwable.toUserMessage(): String = when (this) {
     is EhException.Parse -> message?.takeIf { it.isNotBlank() } ?: "页面解析失败，站点结构可能已更新。"
     is EhException.Site -> message?.takeIf { it.isNotBlank() } ?: "站点返回了错误信息。"
     is EhException.Network -> when (val cause = cause) {
+        is PauseException -> "站点请求已暂停：" + cause.reason.ifBlank { "站点限速或临时封禁" } + "。请稍后再试（可在 设置 → 推荐 → 合并重复 提前恢复）。"
         is UnknownHostException -> "无法解析域名，请检查系统 VPN/代理是否已连接。"
         is SocketTimeoutException -> "连接超时，请检查网络或系统 VPN 后重试。"
         is SSLException -> "安全连接失败（TLS），请检查系统时间与 VPN/代理设置。"

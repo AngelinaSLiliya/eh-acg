@@ -488,12 +488,24 @@ private fun RecommendationList(
         }
     }
 
-    val plan = remember(state.displayedItems, groupsByGid, everVisibleCsv, dedupeEnabled) {
+    // Manually blocked work groups are hidden as a whole in the recommendation
+    // feed too (all known members of the group).
+    val blockedGroupIds = dedupeSnapshot.blockedGroupIds
+    val sourceRecommended = remember(state.displayedItems, groupsByGid, blockedGroupIds, dedupeEnabled) {
         if (!dedupeEnabled) {
-            DedupeVisibilityPlanner.plan(state.displayedItems.map { it.gallery }, emptyMap(), emptySet())
+            state.displayedItems
+        } else {
+            state.displayedItems.filter { item ->
+                groupsByGid[item.gallery.gid]?.id !in blockedGroupIds
+            }
+        }
+    }
+    val plan = remember(sourceRecommended, groupsByGid, everVisibleCsv, dedupeEnabled) {
+        if (!dedupeEnabled) {
+            DedupeVisibilityPlanner.plan(sourceRecommended.map { it.gallery }, emptyMap(), emptySet())
         } else {
             DedupeVisibilityPlanner.plan(
-                items = state.displayedItems.map { it.gallery },
+                items = sourceRecommended.map { it.gallery },
                 groupsByGid = groupsByGid,
                 everVisibleGids = everVisible,
                 mergeEverVisible = false,
