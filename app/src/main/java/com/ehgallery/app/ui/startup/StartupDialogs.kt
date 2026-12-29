@@ -136,8 +136,10 @@ fun NetworkProblemDialog(
 }
 
 /**
- * "发现新版本" prompt for [UpdateState.Available]. Shows the release notes
- * truncated to [UPDATE_NOTES_MAX_CHARS] characters and the APK size when known.
+ * "发现新版本" prompt for [UpdateState.Available]. Deliberately shows no release
+ * notes (1.2.1 feedback: the update prompt should only show the version, the
+ * APK size when known and the verification/install hint; the "更新来源" note
+ * stays in 设置 → 关于与更新).
  */
 @Composable
 fun UpdateAvailableDialog(
@@ -147,7 +149,6 @@ fun UpdateAvailableDialog(
     onIgnore: () -> Unit,
 ) {
     val version = remember(release) { releaseDisplayVersion(release.versionName) }
-    val notes = remember(release) { truncateNotes(release.notes) }
     val sizeText = remember(release) {
         if (release.size > 0L) formatByteSize(release.size) else ""
     }
@@ -165,7 +166,7 @@ fun UpdateAvailableDialog(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "当前版本 v$currentVersion · 更新内容",
+                    text = "当前版本 v$currentVersion",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -178,11 +179,6 @@ fun UpdateAvailableDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = notes.ifEmpty { "本次更新包含问题修复与体验优化。" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 if (sizeText.isNotEmpty()) {
                     Text(
                         text = "安装包大小：$sizeText",

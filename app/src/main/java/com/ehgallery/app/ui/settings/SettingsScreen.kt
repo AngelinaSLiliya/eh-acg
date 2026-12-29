@@ -2223,14 +2223,6 @@ private fun UpdateSection(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                if (release.notes.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = release.notes.take(400),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),

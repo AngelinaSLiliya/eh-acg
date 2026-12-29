@@ -277,3 +277,15 @@ APK 核对：
   - 按 `downloadUrl` 下载真实 APK：HTTP 200，字节数 14,475,367；`Sha256.hex(file)` = `db2a3b2233615036b029f4780ac15c44f9699d3af79e421a9da7e29616d9b56f`，与 `update.json` 声明一致。
 - 日志：`.analysis/eh-1.2.1-live-verify.log`（测试 XML 在 `app/build/test-results/testDebugUnitTest/TEST-com.ehgallery.app.data.update.LiveUpdateVerifyTest.xml`）。
 - 未验证（需真机/系统）：APK 下载后的 PackageManager 签名校验、FileProvider 安装 Intent、未知来源授权与系统安装器确认、安装后数据保留。
+
+
+---
+
+## 36. **1.2.1 更新弹窗精简（2026-12-29，build3）**
+
+- 用户反馈（截图）：设置 → 关于与更新 的“发现新版本 v1.2.1”区块展示了 GitHub Release 正文（含安装包/哈希/详细更新条目），要求删除说明文字，只保留底部“更新来源：GitHub Releases…”固定文案。
+- 代码：`SettingsScreen` 的 `UpdateState.Available` 区块不再渲染 `release.notes`；`StartupDialogs.UpdateAvailableDialog` 不再显示更新说明（副标题改为“当前版本 vX”，仅保留版本标题、安装包大小、校验/安装提示）；`release.notes` 字段与解析保留（兼容与缓存），`truncateNotes` 仍保留在 `StartupQueue.kt`。
+- 远端：GitHub Release v1.2.1 正文清空；`update.json` 的 `notes` 改为空字符串（旧版 App 读取 notes 时回退到正文，两者均为空，因此已安装旧版也会只显示标题、按钮和底部“更新来源”）。
+- 重新构建：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.1-build3.log`）；测试 252 项 = 247 通过 + 5 项实时跳过，0 失败；lint 0 Error。
+- 新产物：release **14,475,367 字节**，SHA-256 `56C0BFAA947AD121C380C2E0DD27B45D254DA6BD5E47085024A964F7E96E3789`；debug 21,624,176 字节，SHA-256 `E058BDBC9BD61AFB37C91899DD913B6CBECF190DCA340B6D7FA826C80F02CCAA`（仅本地）。
+- Release 资产重新上传（仅 release APK + `update.json` + `SHA256SUMS.txt`）；`v1.2.1` 标签随最终提交移动。
