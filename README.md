@@ -67,9 +67,9 @@
 | 资产 | 说明 |
 |---|---|
 | `EH-Acg-<版本>-release.apk` | 日常安装（release，正式签名，`com.ehgallery.app`） |
-| `EH-Acg-<版本>-debug.apk` | 测试/反馈（包名 `com.ehgallery.app.debug`，可与正式版共存，更新器禁用） |
 | `update.json` / `SHA256SUMS.txt` | 版本清单与校验值（应用内更新器使用） |
 
+- **Release 只发布 release APK 与校验清单**；debug 构建（包名 `com.ehgallery.app.debug`，可与正式版共存，更新器禁用）仅用于本地开发/测试，不随 Release 发布。
 - 要求 Android 8.0（API 26）及以上；包含 `arm64-v8a / armeabi-v7a / x86_64 / x86`。
 - 安装时需允许「安装未知应用」；首次启动会显示约 2 秒开屏。
 - 1.1.2 及更早版本没有内置更新器，升级到 1.2.0 需手动安装一次；之后版本可在应用内「关于与更新」完成检查/下载/系统安装器安装。

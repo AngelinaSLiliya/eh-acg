@@ -223,7 +223,7 @@ APK 核对：
 - 构建命令（JDK 17 + Gradle 8.11.1 + SDK 35，离线缓存）：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（日志 `.analysis/eh-1.2-build1.log`）。
 - 测试：249 项 = 244 通过 + 5 项实时站点测试按环境跳过；新增/重写：RecommendationEngineTest、RecommendationCacheTest、RecommendationLogicTest、FeedbackStoreTest、MyTagsTest、DedupeDataTest、DiagnosticProbeTest（原 TagFilterSelectionTest 随功能移除删除）。
 - lint：0 Error / 31 Warning / 3 Information（新增 1 Warning/1 Info，来自依赖版本提示与新增状态；无阻断项）。
-- 产物：release 14,126,263 字节（SHA-256 `6BF932A76CD5C781001A36E0A3EBDDF9A102FDBB9C9ADAA445C78066151B06A1`）；debug 21,283,505 字节（SHA-256 `87E929701E654A652FEE12C934E6507411E9030EFF646378DA8CDF0F9D282E25`）。`dist/` 当前为 1.2.0 两个 APK + SHA256SUMS.txt + update.json；1.1.2 旧 APK 移出到 `.analysis/old-dist/`。`release/` 为 GitHub Release 用的 ASCII 命名资产。
+- 产物：release 14,126,263 字节（SHA-256 `6BF932A76CD5C781001A36E0A3EBDDF9A102FDBB9C9ADAA445C78066151B06A1`）；debug 21,283,505 字节（SHA-256 `87E929701E654A652FEE12C934E6507411E9030EFF646378DA8CDF0F9D282E25`）。`dist/` 当前为 1.2.0 两个 APK + SHA256SUMS.txt + update.json（Release 只上传 release APK，不上传 debug）；1.1.2 旧 APK 移出到 `.analysis/old-dist/`。`release/` 为 GitHub Release 用的 ASCII 命名资产。
 - 1.2 实现范围：去重（data/dedupe、DedupeRepository、Search/Recommendation UI、全局 NetworkPauseGate）、推荐重做（data/recommendation 新引擎/FeedbackStore/MyTags、RecommendationFeed/SearchViewModel/EhRepository 接入）、诊断四目标（data/net/diagnostic + Settings 网络页 + 启动检查）、开屏/弹窗队列（ui/startup、AppRoot/MainActivity）、更新器（data/update + Manifest/FileProvider + 设置关于与更新 + 启动弹窗）、#3/#4/#6/#9/#10 修复、UpdateHistory/WhatsNew 1.2.0、README/docs 同步。
 - 未验证：真机/模拟器与真实账号（开屏/弹窗队列/My Tags DOM/推荐效果/去重折叠率/系统安装器与更新闭环）；GitHub 远端推送与 Release 需仓库凭据（本地 git 已初始化并提交）。
 ---
@@ -238,5 +238,5 @@ APK 核对：
 5. **冷启动无法自动恢复**：`NoProfile` 回退后，`SearchViewModel` 观察 `repository.feedback`，用户添加标签偏好/产生反馈后自动重新生成；`onHomeResumed` 同时比较 favoritesRevision 与 profileVersion。
 6. **反馈采集细节**：`getGalleryDetail` 10 分钟缓存命中路径也记录浏览反馈；`recordFavoriteFeedback` 改用 `galleryKey(gid, token)` 精确查 detail（避免多 token 串数据）；新推荐批次清空 `lastNotInterested`。
 7. **推荐可见性行映射**：`RecommendationFeed` 的 `headerRowCount` 改为每次组合计算（原先 remember 捕获旧 state，notice 行出现时映射错位）。
-8. 发布资产随上述改动重建并重新上传：release 14,126,263 字节 SHA-256 `6BF932A76CD5C781001A36E0A3EBDDF9A102FDBB9C9ADAA445C78066151B06A1`；debug 21,283,505 字节 SHA-256 `87E929701E654A652FEE12C934E6507411E9030EFF646378DA8CDF0F9D282E25`；测试仍为 249 项（244 通过 + 5 跳过），lint 0 Error / 31 Warning / 3 Information；release 包签名证书 `cf346f26…f847be`、包名 com.ehgallery.app、versionCode 13。
+8. 发布资产随上述改动重建并重新上传：release 14,126,263 字节 SHA-256 `6BF932A76CD5C781001A36E0A3EBDDF9A102FDBB9C9ADAA445C78066151B06A1`；debug 21,283,505 字节 SHA-256 `87E929701E654A652FEE12C934E6507411E9030EFF646378DA8CDF0F9D282E25`（debug 不发布到 Release）；测试仍为 249 项（244 通过 + 5 跳过），lint 0 Error / 31 Warning / 3 Information；release 包签名证书 `cf346f26…f847be`、包名 com.ehgallery.app、versionCode 13。
 9. 未修/已知限制：EhApi.diagnose() 与旧 ConnectionDiagnostic 仍保留但设置页不再调用；旧 SearchDedupe.kt/TagFilterChips.kt 为死代码未删除（不影响行为）；启动诊断未共享 SearchThrottle；My Tags 真实 DOM、系统安装器与更新闭环、真机 UI 仍未验证。
