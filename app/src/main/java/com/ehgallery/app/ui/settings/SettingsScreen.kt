@@ -2223,6 +2223,20 @@ private fun UpdateSection(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                if (release.notes.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "更新概要",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = release.notes.take(400),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2328,7 +2342,7 @@ private fun UpdateSection(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "更新来源：GitHub Releases（AngelinaSLiliya/eh-acg）。更新检查只向 api.github.com 发送版本号与 IP，不携带 E-Hentai 登录 Cookie 或任何令牌。下载的 APK 会校验 SHA-256、包名、versionCode 与签名证书；最终安装必须由你在系统安装器中确认。1.1.2 没有更新器，首次升级到 1.2.0 需手动安装一次。",
+            text = "更新来源：GitHub Releases",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

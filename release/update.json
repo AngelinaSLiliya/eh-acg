@@ -3,7 +3,7 @@
   "versionCode": 14,
   "tag": "v1.2.1",
   "apkAsset": "EH-Acg-1.2.1-release.apk",
-  "sha256": "56c0bfaa947ad121c380c2e0dd27b45d254da6bd5e47085024a964f7e96e3789",
+  "sha256": "beecb54af547636fa19a3e28670698e152854ffc6a6e94975909782d73e2f038",
   "size": 14475367,
-  "notes": ""
+  "notes": "修复合并重复漏合并并自动重算旧分组；移除搜索本地排序；更新开屏图标；新增“搜索时默认加上中文筛选”设置。"
 }

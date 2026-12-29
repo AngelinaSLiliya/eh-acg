@@ -296,3 +296,15 @@ APK 核对：
 
 - 临时 JVM 测试（验证后已删除）通过代理调用 `GitHubUpdateClient.fetchLatest(UpdateConfig())` 访问真实 `releases/latest`（v1.2.1，release id `502066892`）：返回 `Update`，`versionName=1.2.1`、`versionCode=14`、`apkAsset=EH-Acg-1.2.1-release.apk`、`size=14475367`、`sha256=56c0bfaa947ad121c380c2e0dd27b45d254da6bd5e47085024a964f7e96e3789`、`notes=""`（空）；`isNewerRelease(1.2.0/13)=true`、`isNewerRelease(1.2.1/14)=false`；按 `downloadUrl` 下载 HTTP 200，字节数 14,475,367，SHA-256 与 `update.json` 一致。
 - 说明：本次验证时共享代理 IP 的未认证 `api.github.com` 配额耗尽（返回 `RateLimited`，约 15 分钟后恢复），临时测试客户端因此附加了本机令牌头；产品代码仍为匿名访问，不携带令牌。日志：`.analysis/eh-1.2.1-live-verify2.log`。
+
+
+---
+
+## 38. **1.2.1 更新概要恢复与底部说明精简（2026-12-29，build4）**
+
+- 用户反馈：需要保留“更新概要”，但底部“更新检查只向 api.github.com…1.1.2 没有更新器…手动安装一次”整段删除，只保留“更新来源：GitHub Releases”。
+- 代码：`SettingsScreen` 的 `UpdateState.Available` 恢复显示 `release.notes`（加“更新概要”小标题）；底部固定文案改为 `更新来源：GitHub Releases`（删除其余说明）。`StartupDialogs.UpdateAvailableDialog` 恢复显示更新概要，副标题恢复“当前版本 vX · 更新内容”。
+- 远端：Release 正文与 `update.json` 的 `notes` 统一为短概要：“修复合并重复漏合并并自动重算旧分组；移除搜索本地排序；更新开屏图标；新增“搜索时默认加上中文筛选”设置。”。
+- 重新构建：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.1-build4.log`）；测试 252 项 = 247 通过 + 5 项实时跳过，0 失败；lint 0 Error。
+- 新产物：release **14,475,367 字节**，SHA-256 `BEECB54AF547636FA19A3E28670698E152854FFC6A6E94975909782D73E2F038`；debug 21,624,176 字节，SHA-256 `22D0120C76D52CF79B6FD908924631FBFD4E9D5708C9156C4B555B3F1C52AE74`（仅本地）。
+- Release 资产重新上传（仅 release APK + `update.json` + `SHA256SUMS.txt`）；`v1.2.1` 标签随最终提交移动。
