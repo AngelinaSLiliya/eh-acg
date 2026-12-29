@@ -240,3 +240,12 @@ APK 核对：
 7. **推荐可见性行映射**：`RecommendationFeed` 的 `headerRowCount` 改为每次组合计算（原先 remember 捕获旧 state，notice 行出现时映射错位）。
 8. 发布资产随上述改动重建并重新上传：release 14,126,263 字节 SHA-256 `6BF932A76CD5C781001A36E0A3EBDDF9A102FDBB9C9ADAA445C78066151B06A1`；debug 21,283,505 字节 SHA-256 `87E929701E654A652FEE12C934E6507411E9030EFF646378DA8CDF0F9D282E25`（debug 不发布到 Release）；测试仍为 249 项（244 通过 + 5 跳过），lint 0 Error / 31 Warning / 3 Information；release 包签名证书 `cf346f26…f847be`、包名 com.ehgallery.app、versionCode 13。
 9. 未修/已知限制：EhApi.diagnose() 与旧 ConnectionDiagnostic 仍保留但设置页不再调用；旧 SearchDedupe.kt/TagFilterChips.kt 为死代码未删除（不影响行为）；启动诊断未共享 SearchThrottle；My Tags 真实 DOM、系统安装器与更新闭环、真机 UI 仍未验证。
+---
+
+## 33. **1.2.0 用户反馈修复（2026-12-29，build5）**
+
+1. **去重漏合并（截图：推荐页 LOVE RECETTE、标签搜索 Houkago Kyouhansha）**：根因是标题解析把括号附加信息（如 `(Blue Archive)`）拼进了主标题 key；同一附加信息在首段（`LOVE RECETTE (Blue Archive) [English]`）或在 `|` 副标题（`LOVE RECETTE | ... (Blue Archive) [English]`）时主标题不同，导致 TITLE_MISMATCH。修复：`DedupeTitleParser` 主标题只取第一段正文（去除括号组），附加信息仍统一进 `extras` 比较（不同即不合）。新增 `RealSampleDedupeTest`（4 项）：LOVE RECETTE 5 个版本合并（22 页韩文版按严格页数护栏单列）、Houkago Kyouhansha 5 个版本全部合并、附加信息位置不影响主标题、附加信息不同仍不合。
+2. **开屏图标**：改用用户提供的 1254×1254 PNG（透明圆角），缩放为 512×512 存 `app/src/main/res/drawable-nodpi/splash_brand.png`（348,761 字节）；`SplashOverlay` 使用该图（112dp），启动器图标未改。
+3. **README**：重写为“优点在前（精简快速阅读）、实现方式在后”；删除“文档”“已知限制”两节；阅读体验补充“图片预加载 0–30 张（默认 10，可关）”；更新说明只放在 GitHub Release 页面。
+4. 构建/测试：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2-build5.log`）；测试 **253 项 = 248 通过 + 5 项实时站点测试跳过**，0 失败；lint 0 Error / 31 Warning / 3 Information。
+5. 产物：release **14,475,367 字节**，SHA-256 `4497AA599E5652F5553B3F0CF6B54F2CBF41CBB19B2045EA8D679630508173B7`（正式签名 `cf346f26…f847be`，versionCode 13）；debug 21,703,580 字节，SHA-256 `ECF3A0A49AA83A16886F09C953A59D0A28A66238A607F9EA648F0B26D604F0D6`（仅本地测试，不发布）。Release 资产：仅 release APK + `update.json` + `SHA256SUMS.txt`。

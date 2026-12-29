@@ -37,9 +37,11 @@ fun SplashOverlay(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Image(
-                painter = painterResource(R.drawable.ic_brand_book),
+                // 1.2.0: splash artwork supplied by the user (transparent rounded
+                // square, resized to 512px in drawable-nodpi/splash_brand.png).
+                painter = painterResource(R.drawable.splash_brand),
                 contentDescription = null,
-                modifier = Modifier.size(104.dp),
+                modifier = Modifier.size(112.dp),
             )
             Spacer(Modifier.height(18.dp))
             Text(

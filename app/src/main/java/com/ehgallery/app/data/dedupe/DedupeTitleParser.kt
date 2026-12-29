@@ -192,20 +192,21 @@ object DedupeTitleParser {
         val firstScan = scanSegment(first)
         if (!firstScan.certain) certain = false
         val firstClassified = classifyGroups(first, firstScan.groups, context)
-        val firstKeptExtras = ArrayList<String>()
         for (group in firstClassified) {
             if (group.kind == GroupKind.OTHER) {
                 val normalizedInner = DedupeText.normalize(group.raw.inner)
                 if (normalizedInner.isNotEmpty()) {
-                    firstKeptExtras += normalizedInner
                     extras += normalizedInner
                 }
             }
         }
         val firstStripped = parseIssues(firstScan.plain, issues)
-        val mainTitle = DedupeText.normalize(
-            firstStripped + " " + firstKeptExtras.joinToString(" "),
-        )
+        // The main title is the prose of the first segment WITHOUT the kept
+        // bracket information. Additional information is compared separately
+        // through `extras`, so the same `(Blue Archive)` (or series name) in the
+        // first segment vs. in a `|` subtitle no longer changes the main title.
+        // (Real sample: `LOVE RECETTE (Blue Archive)` vs. `LOVE RECETTE | ... (Blue Archive)`.)
+        val mainTitle = DedupeText.normalize(firstStripped)
 
         for (segment in rest) {
             val scan = scanSegment(segment)

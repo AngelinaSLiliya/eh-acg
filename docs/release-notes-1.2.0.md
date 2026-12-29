@@ -1,6 +1,6 @@
 # EH Acg v1.2.0
 
-EH Acg 1.2.0（versionCode 13）一次包含全部 10 项更新。安装包：`EH-Acg-1.2.0-release.apk`（14,126,263 字节）；SHA-256 见 `SHA256SUMS.txt` 或 `update.json`。
+EH Acg 1.2.0（versionCode 13）一次包含全部 10 项更新。安装包：`EH-Acg-1.2.0-release.apk`（14,475,367 字节）；SHA-256 见 `SHA256SUMS.txt` 或 `update.json`。
 
 ## 更新内容
 
@@ -28,6 +28,6 @@ EH Acg 1.2.0（versionCode 13）一次包含全部 10 项更新。安装包：`E
 
 ## 验证
 
-- JVM 单元测试：249 项（244 通过 + 5 项实时站点测试按环境跳过），0 失败。
+- JVM 单元测试：253 项（248 通过 + 5 项实时站点测试按环境跳过），0 失败。
 - 构建：debug / release 均成功；lint 0 Error。
 - 未验证（本机无真机/真实账号）：开屏动画与启动弹窗队列、系统安装器与更新闭环、My Tags 真实 DOM、推荐效果与去重折叠率、真机 UI 交互。
