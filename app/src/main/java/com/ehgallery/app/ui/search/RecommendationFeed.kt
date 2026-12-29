@@ -44,7 +44,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -511,11 +510,10 @@ private fun RecommendationList(
     var dialogGroup by remember { mutableStateOf<DedupeGroupInfo?>(null) }
 
     // Track which gids actually entered the viewport; queue gdata only for
-    // those and hash only already-cached thumbnails.
-    val itemOffset = 2 // header + (optional) notice row; computed below
-    val headerRowCount by remember {
-        derivedStateOf { 1 + if (!state.cacheNotice.isNullOrBlank()) 1 else 0 }
-    }
+    // those and hash only already-cached thumbnails. Header rows: the header
+    // card plus an optional refresh-failure notice row (recomputed on every
+    // composition so the index mapping stays correct when the notice appears).
+    val headerRowCount = 1 + if (!state.cacheNotice.isNullOrBlank()) 1 else 0
     LaunchedEffect(listState, headerRowCount, plan) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
             .collect { indices ->

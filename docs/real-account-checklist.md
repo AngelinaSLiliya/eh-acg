@@ -643,7 +643,7 @@
 
 ## 12. 1.2.0 验收（2026-12-29 构建，尚未真机验证）
 
-> 安装包：`dist/EH Acg-1.2.0-release.apk`（14,126,263 字节，SHA-256 `6FC05CE31F330C0F936EAEE4EDDA80673A9F80790EB7F6FCA946CEE3674FF5C1`，versionCode 13 / versionName 1.2.0）；debug：`dist/EH Acg-1.2.0-debug.apk`（20,934,478 字节，SHA-256 `F704EC388524A6388FCE3C02ACD3D523771E0EB7100B7EA5EB482042626C43CB`，包名 `com.ehgallery.app.debug`，更新器禁用）。静态结果：JVM 测试 249 项（244 通过 + 5 项实时测试跳过），lint 0 Error / 31 Warning / 3 Information。
+> 安装包：`dist/EH Acg-1.2.0-release.apk`（14,126,263 字节，SHA-256 `3070CC176D3EA711CC301E17915B255CFF7F3552863AD248AA3AE679CDA2CE81`，versionCode 13 / versionName 1.2.0）；debug：`dist/EH Acg-1.2.0-debug.apk`（21,279,414 字节，SHA-256 `5B21355943DC284C566FDB5A9701E6D2C35E9CD463CDE97EB711D7ABD5213917`，包名 `com.ehgallery.app.debug`，更新器禁用）。静态结果：JVM 测试 249 项（244 通过 + 5 项实时测试跳过），lint 0 Error / 31 Warning / 3 Information。
 
 - [ ] **A 安装/升级**：同签名覆盖安装 1.1.2 → 1.2.0 成功；首次启动出现约 2 秒开屏（居中图标 + “EH Acg” + “v1.2.0”）；旋转不重播、后台返回不重播。1.1.2 没有更新器，本次需手动安装。
 - [ ] **B 启动网络检查与弹窗队列**：断网/代理异常启动 → 开屏结束后弹“网络连接异常”，列出失败目标与原因，10 秒自动关闭或手动关闭；点“查看诊断详情”→ 跳到 设置 → 网络与连接诊断 并直接显示本次结果（不重新探测）；网络正常时启动不弹任何网络框。若同时有新版本与版本公告，顺序为 网络 → 更新 → 公告，且同时只有一个弹窗。诊断请求不得携带任何 Cookie（抓包/日志核对）。
