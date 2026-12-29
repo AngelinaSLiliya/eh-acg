@@ -308,3 +308,10 @@ APK 核对：
 - 重新构建：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.1-build4.log`）；测试 252 项 = 247 通过 + 5 项实时跳过，0 失败；lint 0 Error。
 - 新产物：release **14,475,367 字节**，SHA-256 `BEECB54AF547636FA19A3E28670698E152854FFC6A6E94975909782D73E2F038`；debug 21,624,176 字节，SHA-256 `22D0120C76D52CF79B6FD908924631FBFD4E9D5708C9156C4B555B3F1C52AE74`（仅本地）。
 - Release 资产重新上传（仅 release APK + `update.json` + `SHA256SUMS.txt`）；`v1.2.1` 标签随最终提交移动。
+
+---
+
+## 39. **1.2.1 更新概要恢复后的真实网络复验（2026-12-29，build4）**
+
+- 临时 JVM 测试（验证后已删除）通过代理 + 本机令牌调用 `GitHubUpdateClient.fetchLatest(UpdateConfig())` 访问真实 `releases/latest`（v1.2.1，release id `502066892`）：返回 `Update`，`versionName=1.2.1`、`versionCode=14`、`apkAsset=EH-Acg-1.2.1-release.apk`、`size=14475367`、`sha256=beecb54af547636fa19a3e28670698e152854ffc6a6e94975909782d73e2f038`、`notes="修复合并重复漏合并并自动重算旧分组；移除搜索本地排序；更新开屏图标；新增“搜索时默认加上中文筛选”设置。"`；`isNewerRelease(1.2.0/13)=true`、`isNewerRelease(1.2.1/14)=false`；按 `downloadUrl` 下载 HTTP 200，字节数 14,475,367，SHA-256 与 `update.json` 一致。
+- 日志：`.analysis/eh-1.2.1-live-verify3.log`。
