@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <!-- Opaque pink gradient sampled from the rounded-badge artwork (#FC72A8
+         top -> #F04688 bottom). The opaque background prevents launchers from
+         rendering a transparent adaptive layer as black, and fills the whole
+         masked viewport so the icon reads at the same size as other apps. -->
+    <gradient
+        android:angle="270"
+        android:endColor="#F04688"
+        android:startColor="#FC72A8"
+        android:type="linear" />
+</shape>
