@@ -67,6 +67,19 @@ class DedupeRepository(
         onBatch = { result -> onQueueBatch(result) },
     )
 
+    init {
+        // Groups persisted by an older rule set (e.g. 1.2.0 before the
+        // additional-information fix) must not survive an upgrade: drop the
+        // automatic groups once and rebuild them from the cached metadata and
+        // cover hashes in the background. Manual groups/overrides, settings,
+        // blocked groups and the pause state are preserved by the store.
+        if (store.snapshot().groupingVersion < DEDUPE_GROUPING_VERSION) {
+            store.applyAutoGroups(emptyList())
+            _snapshot.value = store.snapshot()
+            scope.launch(Dispatchers.IO) { recomputeGroups() }
+        }
+    }
+
     val pause: NetworkPauseController get() = pauseController
 
     fun isPaused(): Boolean = pauseController.isPaused()

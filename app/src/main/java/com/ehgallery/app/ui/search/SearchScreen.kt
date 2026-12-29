@@ -587,8 +587,7 @@ fun SearchRoute(
                             onRetryInitial = vm::retryInitial,
                             onRetryMore = vm::retryLoadMore,
                             onClearAll = vm::clearAllAndSearch,
-                            onSelectSort = vm::setSearchSort,
-                        )
+                            )
                     }
                 }
             }
@@ -1189,7 +1188,6 @@ private fun SearchContent(
     onRetryInitial: () -> Unit,
     onRetryMore: () -> Unit,
     onClearAll: () -> Unit,
-    onSelectSort: (SearchSortOption) -> Unit,
 ) {
     when {
         state.isLoading -> SearchSkeleton()
@@ -1210,7 +1208,6 @@ private fun SearchContent(
                 onOpenGallery = onOpenGallery,
                 onLoadMore = onLoadMore,
                 onRetryMore = onRetryMore,
-                onSelectSort = onSelectSort,
             )
         }
     }
@@ -1223,20 +1220,12 @@ private fun SearchResults(
     onOpenGallery: (GalleryItem) -> Unit,
     onLoadMore: () -> Unit,
     onRetryMore: () -> Unit,
-    onSelectSort: (SearchSortOption) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    var sortMenuExpanded by remember { mutableStateOf(false) }
-    // Sorting is local-only and applies to whatever is currently loaded; a
-    // load-more append changes state.items and therefore re-sorts everything.
-    val sortedItems = remember(state.items, state.sort) {
-        sortSearchItems(state.items, state.sort)
-    }
-
     // 1.2 conservative dedupe: gdata + cached cover hashes produce strict work
     // groups. Never-visible duplicates are removed immediately; on-screen or
     // already-browsed duplicates stay with a version badge until the next
-    // refresh (new search / filter / sort / retry / manual refresh).
+    // refresh (new search / filter / retry / manual refresh).
     val dedupeSnapshot by (dedupe?.snapshot ?: EMPTY_SEARCH_DEDUPE_SNAPSHOT).collectAsStateWithLifecycle()
     val dedupeEnabled = dedupe != null && dedupeSnapshot.settings.enabled
     val groupsByGid: Map<Long, DedupeGroupInfo> =
@@ -1247,11 +1236,11 @@ private fun SearchResults(
     }
     // Manually blocked work groups are hidden as a whole (all members).
     val blockedGroupIds = dedupeSnapshot.blockedGroupIds
-    val sourceItems = remember(sortedItems, groupsByGid, blockedGroupIds, dedupeEnabled) {
+    val sourceItems = remember(state.items, groupsByGid, blockedGroupIds, dedupeEnabled) {
         if (!dedupeEnabled) {
-            sortedItems
+            state.items
         } else {
-            sortedItems.filter { item -> groupsByGid[item.gid]?.id !in blockedGroupIds }
+            state.items.filter { item -> groupsByGid[item.gid]?.id !in blockedGroupIds }
         }
     }
     val plan = remember(sourceItems, groupsByGid, everVisibleCsv, dedupeEnabled) {
@@ -1270,31 +1259,6 @@ private fun SearchResults(
     val hiddenDuplicateCount = plan.hiddenCount
     val pendingMergeCount = plan.pendingMergeCount
     var dialogGroup by remember { mutableStateOf<DedupeGroupInfo?>(null) }
-
-    // Sort-menu explanation. The loaded count stays the raw number of fetched
-    // rows; hidden info is appended only when duplicates were folded.
-    val sortMenuNote = buildString {
-        append("仅对已加载结果排序 · 已加载 ")
-        append(state.items.size)
-        append(" 条")
-        if (hiddenDuplicateCount > 0) {
-            append(" · 已折叠 ")
-            append(hiddenDuplicateCount)
-            append(" 条重复")
-        }
-        append("（加载更多后自动重排）")
-    }
-    // Changing the sort returns to the top of the list and counts as a refresh
-    // (previously visible duplicates are merged). Returning from a gallery
-    // re-enters composition with the same sort and must keep the position.
-    var lastHandledSort by rememberSaveable { mutableStateOf(state.sort) }
-    LaunchedEffect(state.sort) {
-        if (state.sort != lastHandledSort) {
-            lastHandledSort = state.sort
-            everVisibleCsv = ""
-            listState.scrollToItem(0)
-        }
-    }
 
     val showDedupeHint = hiddenDuplicateCount > 0 || pendingMergeCount > 0
     val showNotice = !state.notice.isNullOrBlank()
@@ -1367,80 +1331,6 @@ private fun SearchResults(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                Box {
-                    Surface(
-                        onClick = { sortMenuExpanded = true },
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 10.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "排序：${state.sort.label}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            Icon(
-                                imageVector = Icons.Outlined.ArrowDropDown,
-                                contentDescription = "排序方式：${state.sort.label}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = sortMenuExpanded,
-                        onDismissRequest = { sortMenuExpanded = false },
-                    ) {
-                        Text(
-                            text = sortMenuNote,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .widthIn(max = 250.dp)
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        )
-                        SearchSortOption.entries.forEach { option ->
-                            val selected = option == state.sort
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = option.label,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                },
-                                onClick = {
-                                    sortMenuExpanded = false
-                                    onSelectSort(option)
-                                },
-                                leadingIcon = if (selected) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "当前排序",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
-                    }
-                }
             }
         }
         if (showDedupeHint) {

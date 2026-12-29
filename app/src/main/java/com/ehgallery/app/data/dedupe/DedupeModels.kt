@@ -32,7 +32,12 @@ const val DEDUPE_METADATA_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 const val DEDUPE_STORE_SCHEMA_VERSION = 1
 
 /** Version of the grouping algorithm; bump when grouping semantics change. */
-const val DEDUPE_GROUPING_VERSION = 1
+/**
+ * Bumped whenever the grouping/title rules change: 2 = additional bracket
+ * information is no longer embedded in the main-title key (so the same extra in
+ * the first segment or in a `|` subtitle no longer blocks a merge).
+ */
+const val DEDUPE_GROUPING_VERSION = 2
 
 /** Grouped view of the constants above, for callers that prefer namespacing. */
 object DedupeConstants {

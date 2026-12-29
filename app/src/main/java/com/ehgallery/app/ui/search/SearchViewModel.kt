@@ -49,12 +49,6 @@ data class SearchUiState(
      * recommendation mode never starts it.
      */
     val isDefaultFeed: Boolean = false,
-    /**
-     * Local ordering of the already-loaded [items] (see [sortSearchItems]). Kept
-     * across new searches and load-more appends; never persisted, never sent to
-     * the site. Only the UI applies it to the displayed list.
-     */
-    val sort: SearchSortOption = SearchSortOption.DEFAULT,
 )
 
 class SearchViewModel(
@@ -404,17 +398,6 @@ class SearchViewModel(
 
     fun retryLoadMore() {
         loadMore()
-    }
-
-    /**
-     * Selects the local sort order for the loaded search results. Only updates
-     * UI state: no network request, no clearing of items/filters/criteria and no
-     * search-history write. The chosen order stays active across new searches
-     * and load-more appends (it is reset only with a new ViewModel/session).
-     */
-    fun setSearchSort(option: SearchSortOption) {
-        if (_state.value.sort == option) return
-        _state.update { it.copy(sort = option) }
     }
 
     // ---------------------------------------------------------------------
