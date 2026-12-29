@@ -332,3 +332,13 @@ APK 核对：
 - 产物：release **14,475,367 字节**，SHA-256 `218FFD46F6F40A6CA9AA13D22A2C01F824D4BFEF7A8A22D6FBA1A88473696D11`；debug 21,624,743 字节，SHA-256 `701578F31A259E7AC2DBAF582E25806AB05F917FD7DC8ED462DFE80595546683`（仅本地）。
 - Release 正文与 `update.json` notes 更新为：“修复合并重复漏合并并自动重算旧分组；移除搜索本地排序；更新开屏图标；新增“搜索时默认加上中文筛选”设置；详情页上传者可点击进入上传者主页。”；资产重新上传（仅 release APK + `update.json` + `SHA256SUMS.txt`）；`v1.2.1` 标签随最终提交移动。
 - 未真机验证：上传者主页真机 UI 与返回栈、系统安装器/数据保留。
+
+---
+
+## 41. **1.2.1 上传者主页真实网络复验（2026-12-29，build6）**
+
+- 临时 JVM 测试（验证后已删除）两项均通过：
+  1. **上传者查询**：`SearchCriteria(uploader = "Xvpn")` → `SearchQueryBuilder.build` = `uploader:"Xvpn"` → `EhUrls.search` = `https://e-hentai.org/?inline_set=dm_l&f_search=uploader%3A%22Xvpn%22`；经代理真实抓取 HTTP 200，页面含 **25** 个画廊链接与 **25** 个 `/uploader/Xvpn` 归属链接（与该上传者主页 `/uploader/Xvpn` 的 25 个结果一致）。
+  2. **更新链路**：`GitHubUpdateClient.fetchLatest` 返回 `Update`，`versionName=1.2.1`、`versionCode=14`、`size=14475367`、`sha256=218ffd46f6f40a6ca9aa13d22a2c01f824d4bfef7a8a22d6fba1a88473696d11`、`notes` 含“详情页上传者可点击进入上传者主页”；`isNewerRelease(1.2.0/13)=true`、`(1.2.1/14)=false`；下载 APK HTTP 200，字节数 14,475,367，SHA-256 匹配。
+- 日志：`.analysis/eh-1.2.1-live-verify4.log`。
+- 未真机验证：上传者主页真机 UI/返回栈、筛选面板、系统安装器与数据保留。
