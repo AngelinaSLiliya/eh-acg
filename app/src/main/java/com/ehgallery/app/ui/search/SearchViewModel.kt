@@ -72,6 +72,14 @@ class SearchViewModel(
     /** Only the root Search tab owns the recommendation home content. */
     private val isRoot: Boolean = initialCriteria == null
 
+    /**
+     * 1.2.1 uploader homepage scope. When set, every search executed by this
+     * ViewModel is forced to this uploader, so clearing the keyword, resetting
+     * filters, choosing a tag suggestion or picking a history entry can never
+     * silently escape the uploader's page.
+     */
+    private val fixedUploader: String = initialCriteria?.uploader?.trim().orEmpty()
+
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
@@ -1243,19 +1251,26 @@ class SearchViewModel(
     }
 
     private fun executeSearch(criteria: SearchCriteria, recordHistory: Boolean) {
-        val validation = SearchQueryBuilder.validate(criteria)
+        // Keep the uploader homepage scoped even when the UI action replaced
+        // the criteria (e.g. reset filters / history entry / tag suggestion).
+        val scopedCriteria = if (fixedUploader.isNotEmpty() && criteria.uploader != fixedUploader) {
+            criteria.copy(uploader = fixedUploader)
+        } else {
+            criteria
+        }
+        val validation = SearchQueryBuilder.validate(scopedCriteria)
         if (validation != null) {
             // Keep the previous result list intact; only show the input error.
             _state.update {
                 it.copy(
-                    fieldText = criteria.keyword,
+                    fieldText = scopedCriteria.keyword,
                     inputError = validation,
                 )
             }
             return
         }
 
-        if (isRoot && !criteria.isDefault) {
+        if (isRoot && !scopedCriteria.isDefault) {
             // Leaving the home content for a real search: cancel recommendation
             // work so a late result cannot replace these search results.
             leaveHomeForSearch()
@@ -1267,14 +1282,17 @@ class SearchViewModel(
         suggestionJob?.cancel()
         loadMoreJob = null
 
-        if (recordHistory && !criteria.isDefault) {
-            repository.addSearchHistory(criteria)
+        // 1.2.1: uploader-homepage searches are not written to search history
+        // (the page is reached from a gallery's uploader chip, not typed in);
+        // this also keeps `uploader:` scopes out of the root search history.
+        if (recordHistory && !scopedCriteria.isDefault && fixedUploader.isEmpty()) {
+            repository.addSearchHistory(scopedCriteria)
         }
 
         _state.update {
             it.copy(
-                fieldText = criteria.keyword,
-                criteria = criteria,
+                fieldText = scopedCriteria.keyword,
+                criteria = scopedCriteria,
                 items = emptyList(),
                 nextUrl = null,
                 totalCount = null,
@@ -1285,7 +1303,7 @@ class SearchViewModel(
                 loadMoreError = null,
                 inputError = null,
                 tagSuggestions = emptyList(),
-                isDefaultFeed = criteria.isDefault,
+                isDefaultFeed = scopedCriteria.isDefault,
             )
         }
 
@@ -1298,9 +1316,14 @@ class SearchViewModel(
                 // other languages (English/Japanese/...) and the "其他语言"
                 // option are searched as chosen. Recommendation seed searches
                 // go through EhRepository directly and are not affected.
+                //
+                // 1.2.1 uploader homepage: entering an uploader's page should
+                // show ALL of their uploads, so the default Chinese filter is
+                // not applied there (the user can still pick a language in the
+                // filter sheet). Every other search keeps the preference.
                 val effectiveCriteria = applyDefaultChineseSearch(
-                    criteria = criteria,
-                    defaultChineseOnly = prefs.searchChineseOnlyByDefault.value,
+                    criteria = scopedCriteria,
+                    defaultChineseOnly = prefs.searchChineseOnlyByDefault.value && fixedUploader.isEmpty(),
                 )
                 val page = repository.search(effectiveCriteria)
                 if (myGeneration != generation) return@launch

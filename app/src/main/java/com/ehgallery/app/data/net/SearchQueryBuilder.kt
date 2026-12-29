@@ -99,6 +99,10 @@ object SearchQueryBuilder {
     fun composeSearchText(criteria: SearchCriteria): String {
         val terms = mutableListOf<String>()
         cleanKeyword(criteria.keyword).takeIf { it.isNotEmpty() }?.let(terms::add)
+        // 1.2.1 uploader homepage: `uploader:"name"` restricts the search to
+        // that uploader. Quotes in the name are stripped so the phrase stays
+        // valid; E-Hentai accepts quoted uploader names (including spaces).
+        cleanPhrase(criteria.uploader).takeIf { it.isNotEmpty() }?.let { terms += "uploader:\"$it\"" }
         cleanPhrase(criteria.title).takeIf { it.isNotEmpty() }?.let { terms += "title:\"$it\"" }
         cleanPhrase(criteria.artist).takeIf { it.isNotEmpty() }?.let { terms += "artist:\"$it\"" }
         for (tag in parseTags(criteria.tags)) {

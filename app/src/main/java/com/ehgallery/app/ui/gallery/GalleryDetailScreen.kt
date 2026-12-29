@@ -25,12 +25,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Star
@@ -97,6 +99,8 @@ fun GalleryDetailRoute(
     onOpenOfflineReader: (gid: Long, token: String) -> Unit,
     onOpenLogin: () -> Unit,
     onSearchTag: (GalleryTag) -> Unit,
+    /** 1.2.1: opens the uploader homepage filtered to [uploader]. */
+    onSearchUploader: (String) -> Unit,
 ) {
     val vm: GalleryDetailViewModel = viewModel(
         key = "gallery-$gid-$token",
@@ -197,6 +201,7 @@ fun GalleryDetailRoute(
                 onCancelDownload = vm::cancelDownload,
                 onDeleteDownload = { showDeleteDownloadDialog = true },
                 onSearchTag = onSearchTag,
+                onSearchUploader = onSearchUploader,
                 onCopyTitle = { text, label ->
                     clipboardManager.setText(AnnotatedString(text))
                     scope.launch {
@@ -282,6 +287,7 @@ private fun DetailContent(
     onCancelDownload: () -> Unit,
     onDeleteDownload: () -> Unit,
     onSearchTag: (GalleryTag) -> Unit,
+    onSearchUploader: (String) -> Unit,
     onCopyTitle: (text: String, label: String) -> Unit,
     onOpenBrowser: () -> Unit,
 ) {
@@ -398,7 +404,16 @@ private fun DetailContent(
                         if (detail.language.isNotBlank()) MetaPill(detail.language)
                         if (detail.fileSize.isNotBlank()) MetaPill(detail.fileSize)
                         if (detail.posted.isNotBlank()) MetaPill(detail.posted)
-                        if (detail.uploader.isNotBlank()) MetaPill("上传者 · ${detail.uploader}")
+                        if (detail.uploader.isNotBlank()) {
+                            // 1.2.1: tapping the uploader opens their homepage
+                            // (all galleries filtered by this uploader).
+                            MetaPill(
+                                text = "上传者 · ${detail.uploader}",
+                                icon = Icons.Outlined.Person,
+                                trailingIcon = Icons.Outlined.ChevronRight,
+                                onClick = { onSearchUploader(detail.uploader) },
+                            )
+                        }
                         if (detail.favoriteCount != null) MetaPill("已被收藏 ${detail.favoriteCount} 次")
                     }
 
@@ -787,11 +802,10 @@ private fun MetaPill(
     text: String,
     icon: ImageVector? = null,
     iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    trailingIcon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
 ) {
-    Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -811,6 +825,31 @@ private fun MetaPill(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
+            if (trailingIcon != null) {
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(11.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            content()
+        }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            content()
         }
     }
 }

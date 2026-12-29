@@ -88,11 +88,13 @@ object Routes {
     const val LOGIN = "login"
     const val WEB_LOGIN = "web_login"
     const val TAG_SEARCH_PATTERN = "tag_search?tag={tag}"
+    const val UPLOADER_SEARCH_PATTERN = "uploader_search?uploader={uploader}"
 
     fun gallery(gid: Long, token: String) = "gallery/$gid/$token"
     fun reader(gid: Long, token: String, page: Int, offline: Boolean = false) =
         "reader/$gid/$token?page=$page&offline=$offline"
     fun tagSearch(tag: String) = "tag_search?tag=${Uri.encode(tag)}"
+    fun uploaderSearch(uploader: String) = "uploader_search?uploader=${Uri.encode(uploader)}"
 }
 
 private data class TabSpec(
@@ -337,6 +339,40 @@ fun AppRoot(container: AppContainer) {
                     )
                 }
             }
+            composable(
+                route = Routes.UPLOADER_SEARCH_PATTERN,
+                arguments = listOf(
+                    navArgument("uploader") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val uploader = entry.arguments?.getString("uploader").orEmpty()
+                TopLevelScaffold(
+                    navController = navController,
+                    currentRoute = Routes.SEARCH,
+                ) { padding ->
+                    SearchRoute(
+                        repository = repository,
+                        prefs = prefs,
+                        onOpenGallery = { item ->
+                            navController.navigate(Routes.gallery(item.gid, item.token))
+                        },
+                        onOpenLogin = { navController.navigate(Routes.LOGIN) },
+                        onOpenSettings = {
+                            navController.navigate(Routes.SETTINGS) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        modifier = Modifier.padding(padding),
+                        initialCriteria = SearchCriteria(uploader = uploader),
+                        onBack = { navController.popBackStack() },
+                        uploaderPage = uploader,
+                    )
+                }
+            }
             composable(Routes.HISTORY) {
                 TopLevelScaffold(navController, Routes.HISTORY) { padding ->
                     HistoryRoute(
@@ -400,6 +436,9 @@ fun AppRoot(container: AppContainer) {
                     onOpenLogin = { navController.navigate(Routes.LOGIN) },
                     onSearchTag = { tag ->
                         navController.navigate(Routes.tagSearch(tag.fullName))
+                    },
+                    onSearchUploader = { uploader ->
+                        navController.navigate(Routes.uploaderSearch(uploader))
                     },
                 )
             }

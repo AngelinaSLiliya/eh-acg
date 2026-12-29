@@ -315,3 +315,20 @@ APK 核对：
 
 - 临时 JVM 测试（验证后已删除）通过代理 + 本机令牌调用 `GitHubUpdateClient.fetchLatest(UpdateConfig())` 访问真实 `releases/latest`（v1.2.1，release id `502066892`）：返回 `Update`，`versionName=1.2.1`、`versionCode=14`、`apkAsset=EH-Acg-1.2.1-release.apk`、`size=14475367`、`sha256=beecb54af547636fa19a3e28670698e152854ffc6a6e94975909782d73e2f038`、`notes="修复合并重复漏合并并自动重算旧分组；移除搜索本地排序；更新开屏图标；新增“搜索时默认加上中文筛选”设置。"`；`isNewerRelease(1.2.0/13)=true`、`isNewerRelease(1.2.1/14)=false`；按 `downloadUrl` 下载 HTTP 200，字节数 14,475,367，SHA-256 与 `update.json` 一致。
 - 日志：`.analysis/eh-1.2.1-live-verify3.log`。
+
+
+---
+
+## 40. **1.2.1 上传者主页（2026-12-29，build6）**
+
+- 需求（用户截图）：详情页“上传者 · Xvpn”胶囊可点击，进入上传者主页，按上传者筛选内容。
+- 数据/查询：`SearchCriteria` 新增 `uploader: String = ""`（`hasAnyText`、`searchSummary` 支持“上传者：名字”；`activeFilterCount` 不计入固定范围）；`SearchQueryBuilder.composeSearchText` 追加 `uploader:"名字"`（引号剥离、空白归一；E-Hentai 已实测 `?f_search=uploader%3A%22Xvpn%22` 返回该上传者 25 个画廊，`/uploader/Xvpn` 结果一致）；旧搜索历史 JSON 无该字段时按默认空串解码。
+- 页面：`AppRoot` 新增路由 `uploader_search?uploader={uploader}`（`Routes.uploaderSearch`），复用 `SearchRoute`，`initialCriteria = SearchCriteria(uploader = name)`、`onBack`、`uploaderPage = name`；`SearchHeader` 返回行显示“上传者主页 / 上传者 · 名字”，折叠标题为“上传者主页”。
+- 作用域：`SearchViewModel` 识别 `initialCriteria.uploader` 为 `fixedUploader`，`executeSearch` 强制回填该 uploader（清关键词/重置筛选/标签建议/历史/清空全部都不会逃出上传者范围）；上传者页不套用“搜索时默认加上中文筛选”（否则 Xvpn 等日文上传者会 0 结果），不写入搜索历史；`SearchFilterSheet` 保留 `initial.uploader` 并显示当前范围提示。
+- 详情页：`GalleryDetailRoute`/`DetailContent` 新增 `onSearchUploader`；`MetaPill` 支持 `trailingIcon` 与 `onClick`（`Surface(onClick=...)`），上传者胶囊显示人物图标 + `ChevronRight`，点击导航到上传者主页。
+- 文档：`UpdateHistory` 1.2.1、`WhatsNewDialog` 增加“上传者主页”条目；README 画廊详情说明同步。
+- 新增测试：`UploaderSearchTest`（5 项：仅上传者查询、与关键词/语言组合、名字含空格/引号、查询长度校验、旧历史 JSON 兼容）。
+- 构建：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.1-build6.log`）；测试 **257 项 = 252 通过 + 5 项实时跳过**，0 失败；lint 0 Error / 31 Warning / 3 Information。
+- 产物：release **14,475,367 字节**，SHA-256 `218FFD46F6F40A6CA9AA13D22A2C01F824D4BFEF7A8A22D6FBA1A88473696D11`；debug 21,624,743 字节，SHA-256 `701578F31A259E7AC2DBAF582E25806AB05F917FD7DC8ED462DFE80595546683`（仅本地）。
+- Release 正文与 `update.json` notes 更新为：“修复合并重复漏合并并自动重算旧分组；移除搜索本地排序；更新开屏图标；新增“搜索时默认加上中文筛选”设置；详情页上传者可点击进入上传者主页。”；资产重新上传（仅 release APK + `update.json` + `SHA256SUMS.txt`）；`v1.2.1` 标签随最终提交移动。
+- 未真机验证：上传者主页真机 UI 与返回栈、系统安装器/数据保留。

@@ -114,6 +114,13 @@ data class SearchCriteria(
     val keyword: String = "",
     val title: String = "",
     val artist: String = "",
+    /**
+     * 1.2.1: uploader profile scope (empty = any uploader). Set by the
+     * "上传者主页" page opened from a gallery's uploader chip; searches on that
+     * page stay scoped to this uploader. Serialized history entries written
+     * before this field existed decode with the empty default.
+     */
+    val uploader: String = "",
     val tags: List<String> = emptyList(),
     val language: SearchLanguage = SearchLanguage.ANY,
     /** Empty means every category. Otherwise only these categories are shown. */
@@ -124,7 +131,8 @@ data class SearchCriteria(
     val pagesTo: Int? = null,
 ) {
     val hasAnyText: Boolean
-        get() = keyword.isNotBlank() || title.isNotBlank() || artist.isNotBlank() || tags.isNotEmpty()
+        get() = keyword.isNotBlank() || title.isNotBlank() || artist.isNotBlank() ||
+            uploader.isNotBlank() || tags.isNotEmpty()
 
     val isDefault: Boolean
         get() = this == SearchCriteria()
@@ -144,6 +152,7 @@ data class SearchCriteria(
     fun searchSummary(): String {
         val parts = buildList {
             if (keyword.isNotBlank()) add(keyword.trim())
+            if (uploader.isNotBlank()) add("上传者：${uploader.trim()}")
             if (title.isNotBlank()) add("标题：${title.trim()}")
             if (artist.isNotBlank()) add("作者：${artist.trim()}")
             if (tags.isNotEmpty()) add("标签：${tags.joinToString("、")}")

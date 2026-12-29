@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -63,6 +64,11 @@ private val whatsNewItems = listOf(
         icon = Icons.Outlined.AutoAwesome,
         title = "新开屏图标",
         detail = "开屏改用新的插画图标（约 2 秒，显示版本号），启动网络检查与弹窗队列保持不变。",
+    ),
+    WhatsNewItem(
+        icon = Icons.Outlined.Person,
+        title = "上传者主页",
+        detail = "详情页点击“上传者 · 名字”即可进入上传者主页，只显示该上传者发布的作品；可在其范围内继续关键词、标签、语言、分类等筛选。",
     ),
     WhatsNewItem(
         icon = Icons.Outlined.Settings,

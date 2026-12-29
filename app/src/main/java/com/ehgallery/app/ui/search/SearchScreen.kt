@@ -189,6 +189,12 @@ fun SearchRoute(
     initialCriteria: SearchCriteria? = null,
     /** Non-null on the tag-search page pushed from a gallery; shown as a back arrow. */
     onBack: (() -> Unit)? = null,
+    /**
+     * 1.2.1: non-null on the uploader homepage pushed from a gallery's uploader
+     * chip. The page is scoped to this uploader (criteria.uploader is locked in
+     * the ViewModel); the back row shows "上传者主页 / 上传者 · <name>".
+     */
+    uploaderPage: String? = null,
 ) {
     val vm: SearchViewModel = viewModel(
         factory = viewModelFactory {
@@ -228,12 +234,14 @@ fun SearchRoute(
     // keep their header fixed.
     val isRoot = initialCriteria == null
     val isTagSearchPage = initialCriteria != null || onBack != null
+    val isUploaderPage = uploaderPage != null
     val isHome = isRoot && state.criteria.isDefault
     val isRecommendationHome = isHome && recommendation.mode == RecommendationMode.ACTIVE
     // Title of the compact top bar shown while the full SearchHeader is
     // collapsed: recommendation home -> "为你推荐", other home content ->
     // "搜索", and real search results -> "搜索结果".
     val compactSearchTitle = when {
+        isUploaderPage -> "上传者主页"
         isRecommendationHome -> "为你推荐"
         isHome -> "搜索"
         else -> "搜索结果"
@@ -482,6 +490,12 @@ fun SearchRoute(
                         // bar routes to the inline high-frequency tag panel.
                         onOpenFilters = { showFilters = true },
                         onBack = onBack,
+                        pageTitle = if (isUploaderPage) "上传者主页" else "标签搜索",
+                        pageSubtitle = if (isUploaderPage) {
+                            "上传者 · ${uploaderPage.orEmpty()}"
+                        } else {
+                            "按标签查找画廊"
+                        },
                         suggestions = state.tagSuggestions,
                         showSuggestions = showSuggestions,
                         onSelectSuggestion = vm::selectTagSuggestion,
@@ -821,6 +835,9 @@ private fun SearchHeader(
     onClearFilters: () -> Unit,
     onOpenFilters: () -> Unit,
     onBack: (() -> Unit)? = null,
+    /** Back-row title/subtitle; the tag-search page keeps the defaults. */
+    pageTitle: String = "标签搜索",
+    pageSubtitle: String = "按标签查找画廊",
     suggestions: List<TagSuggestion> = emptyList(),
     showSuggestions: Boolean = false,
     onSelectSuggestion: (TagSuggestion) -> Unit = {},
@@ -852,12 +869,12 @@ private fun SearchHeader(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "标签搜索",
+                        text = pageTitle,
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "按标签查找画廊",
+                        text = pageSubtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 0.6.sp,

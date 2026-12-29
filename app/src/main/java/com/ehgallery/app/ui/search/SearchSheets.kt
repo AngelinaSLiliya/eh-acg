@@ -99,6 +99,8 @@ fun SearchFilterSheet(
         keyword = keyword.trim(),
         title = title.trim(),
         artist = artist.trim(),
+        // 1.2.1: keep the uploader homepage scope when applying filters.
+        uploader = initial.uploader,
         tags = splitTags(tagsText),
         language = language,
         categories = categories,
@@ -157,6 +159,13 @@ fun SearchFilterSheet(
                     .padding(top = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (initial.uploader.isNotBlank()) {
+                    Text(
+                        text = "当前范围：上传者 · ${initial.uploader}（筛选只在该上传者的作品内生效）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 FilterTextField(
                     value = title,
                     onValueChange = { title = it },
