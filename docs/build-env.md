@@ -266,3 +266,14 @@ APK 核对：
 - Release 资产：仅 `EH-Acg-1.2.1-release.apk`、`update.json`、`SHA256SUMS.txt`（无 debug）。
 - 更新链路验证：使用与 App 相同的 `GitHubUpdateClient`/`VersionCompare`/`Sha256` 对真实 `releases/latest` 做“检查→解析 update.json→版本比较→下载 APK→SHA-256 校验”验证（见 §35）。
 - 未真机验证：系统安装器与未知来源授权、安装后数据保留、开屏动画与弹窗队列、My Tags 真实 DOM、推荐效果。
+
+---
+
+## 35. **1.2.1 更新链路真实网络验证（2026-12-29）**
+
+- 临时 JVM 测试 `LiveUpdateVerifyTest`（验证后已删除，不计入 252 项测试）通过代理 `127.0.0.1:7897` 调用 App 内同一套 `GitHubUpdateClient(OkHttpClient, userAgentVersion="1.2.0").fetchLatest(UpdateConfig())` 访问真实 `https://api.github.com/repos/AngelinaSLiliya/eh-acg/releases/latest`（v1.2.1，release id `502066892`）：
+  - 返回 `GitHubReleaseResult.Update`；`versionName=1.2.1`、`versionCode=14`、`tag=v1.2.1`、`apkAsset=EH-Acg-1.2.1-release.apk`、`size=14475367`、`sha256=db2a3b2233615036b029f4780ac15c44f9699d3af79e421a9da7e29616d9b56f`（即客户端成功读取并解析了 release 资产中的 `update.json`/`SHA256SUMS.txt`）。
+  - `VersionCompare.isNewerRelease(release, "1.2.0", 13) = true`；`isNewerRelease(release, "1.2.1", 14) = false`。
+  - 按 `downloadUrl` 下载真实 APK：HTTP 200，字节数 14,475,367；`Sha256.hex(file)` = `db2a3b2233615036b029f4780ac15c44f9699d3af79e421a9da7e29616d9b56f`，与 `update.json` 声明一致。
+- 日志：`.analysis/eh-1.2.1-live-verify.log`（测试 XML 在 `app/build/test-results/testDebugUnitTest/TEST-com.ehgallery.app.data.update.LiveUpdateVerifyTest.xml`）。
+- 未验证（需真机/系统）：APK 下载后的 PackageManager 签名校验、FileProvider 安装 Intent、未知来源授权与系统安装器确认、安装后数据保留。
