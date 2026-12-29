@@ -252,3 +252,17 @@ APK 核对：
 6. **搜索本地排序移除**：删除 `SearchSort.kt`（默认/评分/页数本地排序）、`SearchSortTest`（5 项）与结果头部排序入口；结果始终按站点顺序显示，加载新页直接追加，不再出现“新页内容被重新排到上方”。`SearchUiState.sort` 与 `setSearchSort` 已移除；README 同步。
 7. **旧分组失效重算**：`DEDUPE_GROUPING_VERSION` 1 → 2；`DedupeRepository` 初始化时若发现本地 store 的分组版本较旧，先清空自动分组（保留人工组/屏蔽/设置/暂停）再在后台用缓存的元数据与封面哈希重算，确保升级后旧规则算出的分组不会残留。
 8. 最终构建（build7）：release 14,475,367 字节 SHA-256 `EC476D010DCEA8423E19E25FAF45A0E3E8C4F98355A2434E745CD6C09F3C60C7`；debug 21,703,580 字节 SHA-256 `312614005D4FDD175F1A91064267B69FAE7B78F177EBF6F241B722EC1423FDF9`（仅本地）；测试 248 项 = 243 通过 + 5 项实时跳过；lint 0 Error / 31 Warning / 3 Information。
+
+---
+
+## 34. **1.2.1 构建与发布记录（2026-12-29）**
+
+- 版本：1.2.1 / versionCode 14（app/build.gradle.kts）。
+- 构建命令（JDK 17 + Gradle 8.11.1 + SDK 35）：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.1-build2.log`）。
+- 测试：**252 项 = 247 通过 + 5 项实时站点测试按环境跳过**，0 失败；新增 `DefaultChineseSearchTest`（4 项：默认中文仅作用于未指定语言、显式其它语言保留、关闭时不变、其它条件不变且默认 criteria 不被修改）。
+- lint：0 Error / 31 Warning / 3 Information。
+- 产物：release **14,475,367 字节**，SHA-256 `DB2A3B2233615036B029F4780AC15C44F9699D3AF79E421A9DA7E29616D9B56F`（正式签名 `cf346f26dbd9a929e6ec908abe4f4ba69c193d63d83ea7b4a36e8c109ff847be`）；debug 21,624,176 字节，SHA-256 `5DEA04FC5E4E651BE1EEB8A213DED39BC2B3605A87301EADA3DC94AD4AD75937`（仅本地，不发布）。
+- 1.2.1 改动：① 版本号 1.2.0→1.2.1、versionCode 13→14；② 应用内更新历史与“新版本”弹窗加入 1.2.1 条目；③ 新增“搜索时默认加上中文筛选”：`AppPreferences.KEY_SEARCH_CHINESE_ONLY_DEFAULT`（默认 false）、`applyDefaultChineseSearch()` 纯函数、`SearchViewModel.executeSearch` 查询时生效（可见 criteria 仍为 ANY，推荐种子搜索不受影响）、设置 → 搜索 开关、筛选面板“不限”提示；④ README 版本与设置说明同步；⑤ Release 正文 `docs/release-notes-1.2.1.md`。
+- Release 资产：仅 `EH-Acg-1.2.1-release.apk`、`update.json`、`SHA256SUMS.txt`（无 debug）。
+- 更新链路验证：使用与 App 相同的 `GitHubUpdateClient`/`VersionCompare`/`Sha256` 对真实 `releases/latest` 做“检查→解析 update.json→版本比较→下载 APK→SHA-256 校验”验证（见 §35）。
+- 未真机验证：系统安装器与未知来源授权、安装后数据保留、开屏动画与弹窗队列、My Tags 真实 DOM、推荐效果。

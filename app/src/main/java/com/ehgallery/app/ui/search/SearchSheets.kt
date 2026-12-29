@@ -81,6 +81,7 @@ fun SearchFilterSheet(
     initial: SearchCriteria,
     onDismiss: () -> Unit,
     onApply: (SearchCriteria) -> Unit,
+    defaultChineseOnly: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember(initial) { mutableStateOf(initial.title) }
@@ -193,6 +194,14 @@ fun SearchFilterSheet(
                             colors = chipColors,
                         )
                     }
+                }
+                if (defaultChineseOnly && language == SearchLanguage.ANY) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "已开启“搜索默认仅中文”：语言选“不限”时仍会自动加中文筛选；如需搜索全部语言，可在 设置 → 搜索 关闭。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 FilterSectionLabel("类型")

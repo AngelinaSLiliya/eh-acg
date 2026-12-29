@@ -207,6 +207,7 @@ fun SearchRoute(
     val refreshConfirmRequired by vm.recommendationRefreshConfirmation.collectAsStateWithLifecycle()
     val recommendIntroDismissed by vm.recommendIntroDismissed.collectAsStateWithLifecycle()
     val history by vm.searchHistory.collectAsStateWithLifecycle()
+    val searchChineseOnlyDefault by prefs.searchChineseOnlyByDefault.collectAsStateWithLifecycle()
     // Global site-request pause (persisted by the dedupe circuit breaker).
     val dedupePauseSnapshot by (repository.dedupe?.snapshot ?: EMPTY_SEARCH_DEDUPE_SNAPSHOT)
         .collectAsStateWithLifecycle()
@@ -602,6 +603,7 @@ fun SearchRoute(
                     showFilters = false
                     vm.applyFilters(filters)
                 },
+                defaultChineseOnly = searchChineseOnlyDefault,
             )
         }
         if (refreshConfirmRequired && isHome &&

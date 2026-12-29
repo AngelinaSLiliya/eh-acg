@@ -1,9 +1,9 @@
 {
-    "versionName":  "1.2.0",
-    "versionCode":  13,
-    "tag":  "v1.2.0",
-    "apkAsset":  "EH-Acg-1.2.0-release.apk",
-    "sha256":  "ec476d010dcea8423e19e25faf45a0e3e8c4f98355a2434e745cd6c09f3c60c7",
-    "size":  14475367,
-    "notes":  "EH Acg 1.2.0：合并重复重做、个性化推荐重做、收藏 Tab/登录同步修复、开屏与启动网络检查、四目标游客诊断、GitHub 发布与更新、下载本地/从头观看、历史与下载。"
+  "versionName": "1.2.1",
+  "versionCode": 14,
+  "tag": "v1.2.1",
+  "apkAsset": "EH-Acg-1.2.1-release.apk",
+  "sha256": "db2a3b2233615036b029f4780ac15c44f9699d3af79e421a9da7e29616d9b56f",
+  "size": 14475367,
+  "notes": "EH Acg 1.2.1：修复合并重复漏合并（附加信息位置）并自动重算旧分组；移除搜索本地排序；新开屏图标；新增“搜索时默认加上中文筛选”设置。"
 }

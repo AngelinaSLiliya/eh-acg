@@ -65,6 +65,17 @@ class AppPreferences(context: Context) {
      */
     val recommendIntroDismissed: StateFlow<Boolean> = _recommendIntroDismissed.asStateFlow()
 
+    private val _searchChineseOnlyByDefault =
+        MutableStateFlow(prefs.getBoolean(KEY_SEARCH_CHINESE_ONLY_DEFAULT, false))
+
+    /**
+     * 1.2.1: "搜索时默认加上中文筛选" (key `search_chinese_only_default`, default
+     * false). Applied at query time when the search criteria have no explicit
+     * language (SearchLanguage.ANY); recommendation seed searches are not
+     * affected (they keep their own "仅推荐中文" switch).
+     */
+    val searchChineseOnlyByDefault: StateFlow<Boolean> = _searchChineseOnlyByDefault.asStateFlow()
+
     private val _displayName = MutableStateFlow(prefs.getString(KEY_DISPLAY_NAME, null))
     val displayName: StateFlow<String?> = _displayName.asStateFlow()
 
@@ -126,6 +137,11 @@ class AppPreferences(context: Context) {
     fun setRecommendIntroDismissed(dismissed: Boolean) {
         _recommendIntroDismissed.value = dismissed
         prefs.edit().putBoolean(KEY_RECOMMEND_INTRO_DISMISSED, dismissed).apply()
+    }
+
+    fun setSearchChineseOnlyByDefault(enabled: Boolean) {
+        _searchChineseOnlyByDefault.value = enabled
+        prefs.edit().putBoolean(KEY_SEARCH_CHINESE_ONLY_DEFAULT, enabled).apply()
     }
 
     /**
@@ -284,6 +300,7 @@ class AppPreferences(context: Context) {
         const val KEY_RECOMMEND_SAMPLING_MODE = "recommend_sampling_mode"
         const val KEY_RECOMMEND_INTRO_DISMISSED = "recommend_intro_dismissed"
         const val KEY_KNOWN_FAVORITED_GIDS = "known_favorited_gids"
+        const val KEY_SEARCH_CHINESE_ONLY_DEFAULT = "search_chinese_only_default"
         const val MIN_RECOMMEND_MIN_RATING = 0
         const val MAX_RECOMMEND_MIN_RATING = 5
         const val MAX_SEARCH_HISTORY = 30

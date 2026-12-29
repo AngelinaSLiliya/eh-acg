@@ -19,6 +19,16 @@ data class UpdateHistoryEntry(
 object UpdateHistory {
     val entries: List<UpdateHistoryEntry> = listOf(
         UpdateHistoryEntry(
+            version = "1.2.1",
+            notes = listOf(
+                "合并重复修复：标题解析不再把括号附加信息（如 (Blue Archive)）拼进主标题；附加信息在首段或“|”副标题中都统一比较，修复 LOVE RECETTE、Houkago Kyouhansha 等作品的中/英/韩/日版本漏合并。",
+                "旧分组自动重算：升级后自动清除旧规则算出的自动分组并在后台用缓存元数据/封面哈希重新计算（保留人工拆分/合并/屏蔽与设置）。",
+                "移除搜索本地排序：结果按站点顺序追加，加载新页不再被重新排到上方。",
+                "开屏新图标：开屏使用新的插画图标（约 2 秒，含版本号）。",
+                "其他：去重设置（合并重复/推荐过滤已读组/屏蔽组/暂停恢复）、标签偏好与 My Tags 导入、更新器（检查更新/下载校验/系统安装器）可在 设置 → 推荐 / 关于与更新 中使用。",
+            ),
+        ),
+        UpdateHistoryEntry(
             version = "1.2.0",
             notes = listOf(
                 "合并重复重做：搜索与推荐流统一按版本链、主标题与附加信息、作者/社团、分类、页数与封面哈希严格合并；新增“其他版本”、手动拆分/合并/整组屏蔽、去重总开关与“已折叠 N 项/加载下一页”；屏内重复只加版本角标，下次刷新再合并。",

@@ -11,6 +11,8 @@ import com.ehgallery.app.data.model.GalleryTag
 import com.ehgallery.app.data.model.RecommendationSettings
 import com.ehgallery.app.data.model.SearchCriteria
 import com.ehgallery.app.data.model.SearchHistoryEntry
+import com.ehgallery.app.data.model.SearchLanguage
+import com.ehgallery.app.data.net.applyDefaultChineseSearch
 import com.ehgallery.app.data.model.TagSuggestion
 import com.ehgallery.app.data.net.SearchQueryBuilder
 import com.ehgallery.app.data.recommendation.RecommendationBatch
@@ -1289,7 +1291,18 @@ class SearchViewModel(
 
         searchJob = viewModelScope.launch {
             try {
-                val page = repository.search(criteria)
+                // 1.2.1 "搜索时默认加上中文筛选": when the user has not chosen a
+                // specific language (ANY), add language:chinese at query time.
+                // The visible criteria stay unchanged so the default-feed/home
+                // detection and the filter sheet keep their meaning; explicit
+                // other languages (English/Japanese/...) and the "其他语言"
+                // option are searched as chosen. Recommendation seed searches
+                // go through EhRepository directly and are not affected.
+                val effectiveCriteria = applyDefaultChineseSearch(
+                    criteria = criteria,
+                    defaultChineseOnly = prefs.searchChineseOnlyByDefault.value,
+                )
+                val page = repository.search(effectiveCriteria)
                 if (myGeneration != generation) return@launch
                 _state.update {
                     it.copy(

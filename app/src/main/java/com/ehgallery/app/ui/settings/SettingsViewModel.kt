@@ -44,6 +44,7 @@ class SettingsViewModel(
     val themeMode: StateFlow<ThemeMode> = prefs.themeMode
     val readerSettings: StateFlow<ReaderSettings> = prefs.readerSettings
     val recommendSettings: StateFlow<RecommendationSettings> = prefs.recommendSettings
+    val searchChineseOnlyByDefault: StateFlow<Boolean> = prefs.searchChineseOnlyByDefault
     val downloads: StateFlow<Map<String, GalleryDownloadState>> = repository.downloads
     val feedback: StateFlow<FeedbackSnapshot> = repository.feedback
     /** Dedupe settings / pause state (null when dedupe is unavailable). */
@@ -145,6 +146,11 @@ class SettingsViewModel(
     /** 是否让已收藏作品（含读过的收藏）也能出现在推荐结果里。 */
     fun setRecommendIncludeFavorited(includeFavorited: Boolean) {
         prefs.setRecommendIncludeFavorited(includeFavorited)
+    }
+
+    /** 1.2.1: searches with no explicit language default to language:chinese. */
+    fun setSearchChineseOnlyByDefault(enabled: Boolean) {
+        prefs.setSearchChineseOnlyByDefault(enabled)
     }
 
     fun logout() {

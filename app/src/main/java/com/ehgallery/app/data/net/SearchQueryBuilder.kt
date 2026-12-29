@@ -21,6 +21,19 @@ data class BuiltSearchQuery(
  * the advanced-search flags. Search text is limited to 200 characters and at
  * most 5 name/tag inclusion terms.
  */
+/**
+ * 1.2.1: "搜索时默认加上中文筛选". When the preference is enabled and the
+ * criteria have no explicit language (ANY), the query is searched as CHINESE;
+ * an explicit other language (English/Japanese/Korean/OTHER) is respected.
+ * Only user-facing searches use this helper — recommendation seed searches keep
+ * their own "仅推荐中文" switch.
+ */
+fun applyDefaultChineseSearch(criteria: SearchCriteria, defaultChineseOnly: Boolean): SearchCriteria =
+    if (defaultChineseOnly && criteria.language == SearchLanguage.ANY) {
+        criteria.copy(language = SearchLanguage.CHINESE)
+    } else {
+        criteria
+    }
 object SearchQueryBuilder {
     const val MAX_QUERY_LENGTH = 200
     const val MAX_TAGS = 5

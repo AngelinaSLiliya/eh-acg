@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.Wifi
@@ -162,6 +163,7 @@ fun SettingsRoute(
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
     val readerSettings by vm.readerSettings.collectAsStateWithLifecycle()
     val recommendSettings by vm.recommendSettings.collectAsStateWithLifecycle()
+    val searchChineseOnlyByDefault by vm.searchChineseOnlyByDefault.collectAsStateWithLifecycle()
     val diagnostics by vm.diagnostics.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val refreshingProfile by vm.refreshingProfile.collectAsStateWithLifecycle()
@@ -229,6 +231,7 @@ fun SettingsRoute(
                 themeMode = themeMode,
                 readerSettings = readerSettings,
                 recommendSettings = recommendSettings,
+                searchChineseOnlyByDefault = searchChineseOnlyByDefault,
                 downloadCount = downloadCount,
                 downloadBytes = downloadBytes,
                 currentVersion = currentVersion,
@@ -265,6 +268,10 @@ fun SettingsRoute(
                             onDedupeFilterReadChange = vm::setDedupeFilterReadGroups,
                             onUnblockAllDedupe = vm::unblockAllDedupeGroups,
                             onClearDedupePause = vm::clearDedupePause,
+                        )
+                        SettingsPage.SEARCH -> SearchSection(
+                            chineseOnlyByDefault = searchChineseOnlyByDefault,
+                            onChineseOnlyByDefaultChange = vm::setSearchChineseOnlyByDefault,
                         )
                         SettingsPage.NETWORK -> NetworkSection(
                             diagnostics = diagnostics,
@@ -364,6 +371,7 @@ private enum class SettingsPage {
     ROOT,
     APPEARANCE,
     READING,
+    SEARCH,
     RECOMMEND,
     NETWORK,
     STORAGE,
@@ -377,6 +385,7 @@ private val SettingsPage.title: String
         SettingsPage.ROOT -> "设置"
         SettingsPage.APPEARANCE -> "外观与主题"
         SettingsPage.READING -> "阅读"
+        SettingsPage.SEARCH -> "搜索"
         SettingsPage.RECOMMEND -> "推荐"
         SettingsPage.NETWORK -> "网络与连接诊断"
         SettingsPage.STORAGE -> "存储"
@@ -409,6 +418,7 @@ private fun SettingsRootPage(
     themeMode: ThemeMode,
     readerSettings: ReaderSettings,
     recommendSettings: RecommendationSettings,
+    searchChineseOnlyByDefault: Boolean,
     downloadCount: Int,
     downloadBytes: Long,
     currentVersion: String,
@@ -444,6 +454,12 @@ private fun SettingsRootPage(
             title = "推荐",
             icon = Icons.Outlined.AutoAwesome,
             summary = recommendSummary,
+        ),
+        SettingsNavItem(
+            page = SettingsPage.SEARCH,
+            title = "搜索",
+            icon = Icons.Outlined.Search,
+            summary = if (searchChineseOnlyByDefault) "搜索默认仅中文" else "搜索默认不限语言",
         ),
         SettingsNavItem(
             page = SettingsPage.NETWORK,
@@ -1078,6 +1094,26 @@ private fun ReadingSection(
         HintRow(
             icon = Icons.Outlined.Lightbulb,
             text = "阅读模式、翻页方向、常亮可在阅读器菜单临时切换；预加载数量在此调整，立即生效。",
+        )
+    }
+}
+
+/**
+ * 1.2.1 "搜索" settings: when enabled, searches without an explicit language
+ * filter (language = 不限) automatically add language:chinese at query time.
+ * Recommendation seed searches keep their own "仅推荐中文" switch.
+ */
+@Composable
+private fun SearchSection(
+    chineseOnlyByDefault: Boolean,
+    onChineseOnlyByDefaultChange: (Boolean) -> Unit,
+) {
+    SettingsSection(title = "搜索", icon = Icons.Outlined.Search) {
+        RecommendationSwitchRow(
+            title = "搜索时默认加上中文筛选",
+            description = "开启后，搜索（关键词、标签搜索、首页默认画廊流）在未指定语言时自动加上 language:chinese 筛选，只显示中文作品；在筛选面板选择英文/日文等其它语言时按所选语言搜索。可在筛选面板看到提示；不影响推荐生成（推荐使用自己的“仅推荐中文”开关）。",
+            checked = chineseOnlyByDefault,
+            onCheckedChange = onChineseOnlyByDefaultChange,
         )
     }
 }
