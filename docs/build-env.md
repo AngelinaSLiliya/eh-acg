@@ -289,3 +289,10 @@ APK 核对：
 - 重新构建：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.1-build3.log`）；测试 252 项 = 247 通过 + 5 项实时跳过，0 失败；lint 0 Error。
 - 新产物：release **14,475,367 字节**，SHA-256 `56C0BFAA947AD121C380C2E0DD27B45D254DA6BD5E47085024A964F7E96E3789`；debug 21,624,176 字节，SHA-256 `E058BDBC9BD61AFB37C91899DD913B6CBECF190DCA340B6D7FA826C80F02CCAA`（仅本地）。
 - Release 资产重新上传（仅 release APK + `update.json` + `SHA256SUMS.txt`）；`v1.2.1` 标签随最终提交移动。
+
+---
+
+## 37. **1.2.1 更新弹窗精简后的真实网络复验（2026-12-29，build3）**
+
+- 临时 JVM 测试（验证后已删除）通过代理调用 `GitHubUpdateClient.fetchLatest(UpdateConfig())` 访问真实 `releases/latest`（v1.2.1，release id `502066892`）：返回 `Update`，`versionName=1.2.1`、`versionCode=14`、`apkAsset=EH-Acg-1.2.1-release.apk`、`size=14475367`、`sha256=56c0bfaa947ad121c380c2e0dd27b45d254da6bd5e47085024a964f7e96e3789`、`notes=""`（空）；`isNewerRelease(1.2.0/13)=true`、`isNewerRelease(1.2.1/14)=false`；按 `downloadUrl` 下载 HTTP 200，字节数 14,475,367，SHA-256 与 `update.json` 一致。
+- 说明：本次验证时共享代理 IP 的未认证 `api.github.com` 配额耗尽（返回 `RateLimited`，约 15 分钟后恢复），临时测试客户端因此附加了本机令牌头；产品代码仍为匿名访问，不携带令牌。日志：`.analysis/eh-1.2.1-live-verify2.log`。
