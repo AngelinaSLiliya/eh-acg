@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.ehgallery.app.ui.reader
 
 import android.app.Activity
@@ -8,6 +10,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -15,19 +19,25 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -40,6 +50,8 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.MoreVert
@@ -54,6 +66,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
@@ -61,6 +76,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,12 +87,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -97,6 +115,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
+import coil.request.ImageRequest
+import coil.size.Size
 import com.ehgallery.app.data.EhRepository
 import com.ehgallery.app.data.download.GalleryDownloadState
 import com.ehgallery.app.data.download.downloadKey
@@ -105,6 +127,8 @@ import com.ehgallery.app.data.model.ReaderMode
 import com.ehgallery.app.data.model.ReaderSettings
 import com.ehgallery.app.data.model.ReadingDirection
 import com.ehgallery.app.ui.gallery.FavoriteSheet
+import com.ehgallery.app.ui.components.ThumbCropTransformation
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -155,8 +179,26 @@ fun ReaderRoute(
     var offlineNoticeShown by rememberSaveable { mutableStateOf(false) }
     val downloads by repository.downloads.collectAsStateWithLifecycle()
     val download = downloads[downloadKey(gid, token)]
+    val readerModePrompted by prefs.readerModePrompted.collectAsStateWithLifecycle()
+    var showModeDialog by remember { mutableStateOf(false) }
+    var showThumbnails by remember { mutableStateOf(false) }
+    // 1.2.2: local files for downloaded pages, used as thumbnail previews in the
+    // reader's thumbnail browser (offline-safe).
+    val localPagePaths: Map<Int, String> = remember(showThumbnails, download?.downloadedPages, ui.totalPages) {
+        if (!showThumbnails) return@remember emptyMap()
+        val meta = repository.downloadMeta(gid, token) ?: return@remember emptyMap()
+        buildMap {
+            for (index in meta.pageFiles.keys) {
+                repository.localPagePath(gid, token, index)?.let { put(index, it) }
+            }
+        }
+    }
 
     val contentReady = !ui.loading && ui.error == null && ui.totalPages > 0
+    // 1.2.2: first time entering the reader, ask for the preferred reading mode.
+    LaunchedEffect(contentReady, readerModePrompted) {
+        if (contentReady && !readerModePrompted) showModeDialog = true
+    }
     val offlineNoticeText = remember(ui.offline, ui.offlineDirect, ui.totalPages, ui.downloadedCount) {
         if (ui.offline) {
             ReaderOfflineNotice.text(ui.offlineDirect, ui.totalPages, ui.downloadedCount)
@@ -191,9 +233,9 @@ fun ReaderRoute(
     // Bottom snackbar explaining why the reader is showing local pages only.
     // Keyed on the offline state (not on currentPage), plus the shown flag, so
     // it fires exactly once when the offline reading session becomes ready.
-    LaunchedEffect(contentReady, ui.offline, ui.offlineDirect, ui.totalPages, ui.downloadedCount) {
+    LaunchedEffect(contentReady, ui.offline, ui.offlineDirect, ui.totalPages, ui.downloadedCount, showModeDialog) {
         val text = offlineNoticeText
-        if (contentReady && ui.offline && text != null && !offlineNoticeShown) {
+        if (contentReady && ui.offline && text != null && !offlineNoticeShown && !showModeDialog) {
             offlineNoticeShown = true
             snackbarHostState.showSnackbar(
                 message = text,
@@ -224,10 +266,13 @@ fun ReaderRoute(
 
     // Auto-hide chrome once, when the first page set is ready. Opening the menu
     // cancels that hide; after that chrome follows user taps.
+    val showThumbnailsNow by rememberUpdatedState(showThumbnails)
     LaunchedEffect(contentReady) {
         if (contentReady) {
             delay(READER_CHROME_AUTO_HIDE_MS)
-            if (!menuExpanded && !scrubbing && !vm.state.value.sheet.visible) chromeVisible = false
+            if (!menuExpanded && !scrubbing && !vm.state.value.sheet.visible && !showThumbnailsNow) {
+                chromeVisible = false
+            }
         }
     }
 
@@ -341,6 +386,7 @@ fun ReaderRoute(
                             onOpenLogin()
                         }
                     },
+                    onOpenThumbnails = { showThumbnails = true },
                 )
             }
             AnimatedVisibility(
@@ -413,6 +459,38 @@ fun ReaderRoute(
                 TextButton(onClick = { showDeleteDownloadDialog = false }) {
                     Text("取消")
                 }
+            },
+        )
+    }
+
+    if (showThumbnails) {
+        ReaderThumbnailSheet(
+            ui = ui,
+            localPagePaths = localPagePaths,
+            onLoadThumbs = { vm.loadAllThumbRefs(localPagePaths.keys) },
+            onDismiss = {
+                vm.cancelThumbRefs()
+                showThumbnails = false
+            },
+            onSelect = { index ->
+                vm.cancelThumbRefs()
+                vm.jumpToPage(index)
+                showThumbnails = false
+            },
+        )
+    }
+
+    if (showModeDialog) {
+        ReaderModeChoiceDialog(
+            currentMode = settings.mode,
+            onSelect = { mode ->
+                prefs.setReaderSettings(settings.copy(mode = mode))
+                prefs.setReaderModePrompted(true)
+                showModeDialog = false
+            },
+            onDismiss = {
+                prefs.setReaderModePrompted(true)
+                showModeDialog = false
             },
         )
     }
@@ -637,6 +715,7 @@ private fun ReaderTopChrome(
     onCancelDownload: () -> Unit,
     onDeleteDownload: () -> Unit,
     onFavorite: () -> Unit,
+    onOpenThumbnails: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -714,6 +793,18 @@ private fun ReaderTopChrome(
                     expanded = menuExpanded,
                     onDismissRequest = { onMenuExpandedChange(false) },
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("缩略图浏览") },
+                        onClick = {
+                            onMenuExpandedChange(false)
+                            onOpenThumbnails()
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.GridView, contentDescription = null)
+                        },
+                    )
+                    HorizontalDivider()
+                    ReaderMenuSectionLabel("阅读模式")
                     ReaderMode.entries.forEach { mode ->
                         DropdownMenuItem(
                             text = { Text(mode.label) },
@@ -721,56 +812,36 @@ private fun ReaderTopChrome(
                                 onSettingsChange(settings.copy(mode = mode))
                                 onMenuExpandedChange(false)
                             },
-                            leadingIcon = if (settings.mode == mode) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = "当前模式",
-                                    )
-                                }
-                            } else {
-                                null
+                            leadingIcon = {
+                                RadioButton(selected = settings.mode == mode, onClick = null)
                             },
                         )
                     }
                     if (settings.mode == ReaderMode.PAGED) {
                         HorizontalDivider()
+                        ReaderMenuSectionLabel("翻页方向")
                         ReadingDirection.entries.forEach { direction ->
                             DropdownMenuItem(
-                                text = { Text("翻页方向：${direction.label}") },
+                                text = { Text(direction.label) },
                                 onClick = {
                                     onSettingsChange(settings.copy(direction = direction))
                                     onMenuExpandedChange(false)
                                 },
-                                leadingIcon = if (settings.direction == direction) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "当前方向",
-                                        )
-                                    }
-                                } else {
-                                    null
+                                leadingIcon = {
+                                    RadioButton(selected = settings.direction == direction, onClick = null)
                                 },
                             )
                         }
                     }
                     HorizontalDivider()
                     DropdownMenuItem(
-                        text = { Text("保持屏幕常亮：${if (settings.keepScreenOn) "开" else "关"}") },
-                        onClick = {
-                            onSettingsChange(settings.copy(keepScreenOn = !settings.keepScreenOn))
-                            onMenuExpandedChange(false)
-                        },
-                        leadingIcon = if (settings.keepScreenOn) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = null,
-                                )
-                            }
-                        } else {
-                            null
+                        text = { Text("保持屏幕常亮") },
+                        onClick = { onSettingsChange(settings.copy(keepScreenOn = !settings.keepScreenOn)) },
+                        trailingIcon = {
+                            Switch(
+                                checked = settings.keepScreenOn,
+                                onCheckedChange = { onSettingsChange(settings.copy(keepScreenOn = it)) },
+                            )
                         },
                     )
                     HorizontalDivider()
@@ -821,6 +892,179 @@ private fun ReaderTopChrome(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderMenuSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+    )
+}
+
+/**
+ * 1.2.2 reader thumbnail browser: an adaptive grid of page previews (site
+ * preview thumbnails or local downloaded files) with page numbers and a
+ * highlighted current page. Tapping a thumbnail jumps to that page.
+ */
+@Composable
+private fun ReaderThumbnailSheet(
+    ui: ReaderUiState,
+    localPagePaths: Map<Int, String>,
+    onLoadThumbs: () -> Unit,
+    onDismiss: () -> Unit,
+    onSelect: (Int) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    LaunchedEffect(Unit) {
+        onLoadThumbs()
+        if (ui.currentPage > 0) {
+            runCatching { gridState.scrollToItem(ui.currentPage) }
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 700.dp)
+                .padding(bottom = 12.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "缩略图",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "第 ${ui.currentPage + 1} / ${ui.totalPages} 页",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 92.dp),
+                state = gridState,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .heightIn(max = 600.dp),
+            ) {
+                items(ui.totalPages, key = { it }) { index ->
+                    val localPath = localPagePaths[index]
+                    val thumbRef = ui.pageRefs[index]
+                    val thumbUrl = thumbRef?.thumbUrl.orEmpty()
+                    val selected = index == ui.currentPage
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.72f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .then(
+                                if (selected) {
+                                    Modifier.border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.primary,
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable { onSelect(index) },
+                    ) {
+                        when {
+                            localPath != null -> SubcomposeAsyncImage(
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(File(localPath))
+                                    .crossfade(120)
+                                    .build(),
+                                contentDescription = "第 ${index + 1} 页",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                                loading = {
+                                    Box(
+                                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    )
+                                },
+                                error = { ReaderThumbPlaceholder() },
+                                success = { SubcomposeAsyncImageContent() },
+                            )
+                            thumbUrl.isNotBlank() -> SubcomposeAsyncImage(
+                                // 1.2.2: preview thumbnails are slices of a
+                                // shared sprite sheet; crop this page's slice.
+                                model = ImageRequest.Builder(LocalContext.current)
+                                    .data(thumbUrl)
+                                    .size(Size.ORIGINAL)
+                                    .transformations(
+                                        ThumbCropTransformation(
+                                            offsetX = thumbRef?.thumbOffsetX ?: 0,
+                                            offsetY = thumbRef?.thumbOffsetY ?: 0,
+                                            width = thumbRef?.thumbWidth ?: 0,
+                                            height = thumbRef?.thumbHeight ?: 0,
+                                        ),
+                                    )
+                                    .crossfade(120)
+                                    .build(),
+                                contentDescription = "第 ${index + 1} 页",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                                loading = { ReaderThumbPlaceholder() },
+                                error = { ReaderThumbPlaceholder() },
+                                success = { SubcomposeAsyncImageContent() },
+                            )
+                            else -> ReaderThumbPlaceholder()
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(5.dp)
+                                .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = "${index + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderThumbPlaceholder() {
+    Box(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Image,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

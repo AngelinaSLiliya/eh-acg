@@ -440,6 +440,9 @@ fun AppRoot(container: AppContainer) {
                     onSearchUploader = { uploader ->
                         navController.navigate(Routes.uploaderSearch(uploader))
                     },
+                    onOpenGallery = { item ->
+                        navController.navigate(Routes.gallery(item.gid, item.token))
+                    },
                 )
             }
             composable(

@@ -8,6 +8,7 @@ import com.ehgallery.app.data.net.EhException
 import com.ehgallery.app.data.net.EhUrls
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 
 object GalleryDetailParser {
     private val gidPattern = Regex("""var\s+gid\s*=\s*(\d+)\s*;""")
@@ -160,8 +161,53 @@ object GalleryDetailParser {
             if (linkGid != gid) continue
             val pageNumber = match.groupValues[3].toIntOrNull() ?: continue
             if (pageNumber < 1) continue
-            result[pageNumber - 1] = GalleryPageRef(index = pageNumber - 1, token = match.groupValues[1].lowercase())
+            val thumb = parsePreviewThumb(link)
+            result[pageNumber - 1] = GalleryPageRef(
+                index = pageNumber - 1,
+                token = match.groupValues[1].lowercase(),
+                thumbUrl = thumb.url,
+                thumbWidth = thumb.width,
+                thumbHeight = thumb.height,
+                thumbOffsetX = thumb.offsetX,
+                thumbOffsetY = thumb.offsetY,
+            )
         }
         return result.values.sortedBy { it.index }
+    }
+
+    /**
+     * 1.2.2: the detail page's `#gdt` entries carry their preview thumbnail as
+     * an inline `background:url(...)` on the inner div (classic layout) or as
+     * an `<img src/data-src>` (newer layout). Both are extracted here so the
+     * detail thumbnail strip and the reader's thumbnail browser can show the
+     * site-provided previews without downloading full page images.
+     */
+    private data class PreviewThumb(
+        val url: String = "",
+        val width: Int = 0,
+        val height: Int = 0,
+        val offsetX: Int = 0,
+        val offsetY: Int = 0,
+    )
+
+    private fun parsePreviewThumb(link: Element): PreviewThumb {
+        val style = link.selectFirst("div[style]")?.attr("style").orEmpty()
+        if (style.isNotEmpty()) {
+            val match = Regex("url\\(\\s*['\"]?([^'\")]+)['\"]?\\s*\\)").find(style)
+            val url = match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (url.isNotEmpty()) {
+                val width = Regex("width\\s*:\\s*(\\d+)px").find(style)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                val height = Regex("height\\s*:\\s*(\\d+)px").find(style)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                // `background:... url(...) -200px 0 no-repeat` (the y offset may
+                // omit the `px` unit, e.g. `-0px 0`).
+                val pos = Regex("url\\([^)]*\\)\\s+(-?\\d+)(?:px)?\\s+(-?\\d+)(?:px)?").find(style)
+                val offsetX = pos?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { kotlin.math.abs(it) } ?: 0
+                val offsetY = pos?.groupValues?.getOrNull(2)?.toIntOrNull()?.let { kotlin.math.abs(it) } ?: 0
+                return PreviewThumb(url = url, width = width, height = height, offsetX = offsetX, offsetY = offsetY)
+            }
+        }
+        val img = link.selectFirst("img") ?: return PreviewThumb()
+        val url = img.attr("data-src").ifBlank { img.attr("src") }.trim()
+        return PreviewThumb(url = url)
     }
 }

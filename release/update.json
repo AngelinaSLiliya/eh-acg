@@ -1,9 +1,9 @@
 {
-  "versionName": "1.2.1",
-  "versionCode": 14,
-  "tag": "v1.2.1",
-  "apkAsset": "EH-Acg-1.2.1-release.apk",
-  "sha256": "218ffd46f6f40a6ca9aa13d22a2c01f824d4bfef7a8a22d6fba1a88473696d11",
-  "size": 14475367,
-  "notes": "修复合并重复漏合并并自动重算旧分组；移除搜索本地排序；更新开屏图标；新增“搜索时默认加上中文筛选”设置；详情页上传者可点击进入上传者主页。"
+  "versionName": "1.2.2",
+  "versionCode": 15,
+  "tag": "v1.2.2",
+  "apkAsset": "EH-Acg-1.2.2-release.apk",
+  "sha256": "75e281184637058276a6e9a76b2501466a99095b53309e99f0be02d94e75d322",
+  "size": 14557283,
+  "notes": "详情页重做（缩略图展开、相似推荐、回顶部、复制/长按选择）；阅读器缩略图浏览与阅读方式选择；推荐更偏作品大 tag、降低作者/团体权重；去重修复（Junjou Communication 等）并重算旧分组；莫奈取色、首页返回清筛选、小米长截图兼容；设置 → 反馈与建议（GitHub Issues：Bug / 功能建议）。"
 }

@@ -8,6 +8,9 @@ import com.ehgallery.app.data.local.AppPreferences
 import com.ehgallery.app.data.model.FavoriteCategory
 import com.ehgallery.app.data.model.FavoriteState
 import com.ehgallery.app.data.model.GalleryDetail
+import com.ehgallery.app.data.model.GalleryItem
+import com.ehgallery.app.data.model.GalleryPageRef
+import com.ehgallery.app.data.model.SearchCriteria
 import com.ehgallery.app.data.net.EhException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -52,6 +55,17 @@ data class GalleryDetailUiState(
     val refreshing: Boolean = false,
     val error: String? = null,
     val sheet: FavoriteSheetUiState = FavoriteSheetUiState(),
+    /**
+     * 1.2.2 page thumbnails: merged preview refs for loaded 20-page chunks
+     * (the detail page's first chunk comes from `detail.previewPages`).
+     */
+    val thumbRefs: Map<Int, GalleryPageRef> = emptyMap(),
+    val thumbChunksLoaded: Set<Int> = emptySet(),
+    val thumbLoading: Boolean = false,
+    val thumbError: String? = null,
+    /** 1.2.2 "相似推荐": up to five highest-rated similar galleries. */
+    val similar: List<GalleryItem> = emptyList(),
+    val similarLoading: Boolean = false,
 )
 
 sealed interface GalleryDetailEvent {
@@ -77,6 +91,8 @@ class GalleryDetailViewModel(
 
     private var loadJob: Job? = null
     private var sheetJob: Job? = null
+    private var thumbJob: Job? = null
+    private var similarJob: Job? = null
     private var pendingForceReload = false
     private var lastSeenLoggedIn: Boolean = repository.auth.value.isLoggedIn
 
@@ -125,6 +141,103 @@ class GalleryDetailViewModel(
 
     fun deleteDownload() = repository.deleteDownload(gid, token)
 
+    /**
+     * 1.2.2: loads the next 20-page preview chunk for the detail page's
+     * horizontal thumbnail strip. Calls are serial; a failed chunk is not
+     * marked loaded, so the next call retries it. Does not download full
+     * page images.
+     */
+    fun loadNextThumbChunk() {
+        val detail = _state.value.detail ?: return
+        val total = detail.pages
+        if (total <= 0) return
+        if (thumbJob?.isActive == true) return
+        val chunkCount = (total + THUMB_CHUNK_SIZE - 1) / THUMB_CHUNK_SIZE
+        val loaded = _state.value.thumbChunksLoaded
+        val next = (0 until chunkCount).firstOrNull { it !in loaded } ?: return
+        _state.update { it.copy(thumbLoading = true, thumbError = null) }
+        thumbJob = viewModelScope.launch {
+            try {
+                val refs = repository.getGalleryPreviewChunk(gid, token, next)
+                val expected = (next * THUMB_CHUNK_SIZE until minOf((next + 1) * THUMB_CHUNK_SIZE, total))
+                _state.update { current ->
+                    if (current.detail == null) {
+                        current
+                    } else {
+                        val merged = current.thumbRefs + refs.associateBy { it.index }
+                        // Only mark the chunk loaded when every expected page has
+                        // a preview ref; otherwise "加载更多" would disappear with
+                        // placeholder pages left behind, so keep retry available.
+                        val complete = expected.all { merged.containsKey(it) }
+                        current.copy(
+                            thumbRefs = merged,
+                            thumbChunksLoaded = if (complete) current.thumbChunksLoaded + next else current.thumbChunksLoaded,
+                            thumbLoading = false,
+                            thumbError = if (complete) null else "缩略图加载不完整，点击重试",
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update { it.copy(thumbLoading = false, thumbError = e.toUserMessage()) }
+            } finally {
+                thumbJob = null
+            }
+        }
+    }
+
+    /**
+     * 1.2.2 "相似推荐": search by the gallery's most identifying tags, exclude
+     * the current gallery, and keep the five highest-rated candidates. When the
+     * first search yields fewer than five, retry once with two tags chosen by
+     * [SimilarGalleryPicker.fallbackSeeds] (parody/character first). Failures
+     * are silent (the section is simply hidden);
+     * results are cached for the lifetime of this ViewModel.
+     */
+    fun loadSimilar() {
+        val detail = _state.value.detail ?: return
+        similarJob?.cancel()
+        val seeds = SimilarGalleryPicker.seeds(detail, SimilarGalleryPicker.LIMIT)
+        if (seeds.isEmpty()) {
+            _state.update { it.copy(similar = emptyList(), similarLoading = false) }
+            return
+        }
+        _state.update { it.copy(similarLoading = true) }
+        similarJob = viewModelScope.launch {
+            try {
+                val collected = LinkedHashMap<Long, GalleryItem>()
+                suspend fun fetch(tags: List<String>) {
+                    val page = repository.search(SearchCriteria(tags = tags))
+                    for (item in page.items) collected.putIfAbsent(item.gid, item)
+                }
+                fetch(seeds.take(SimilarGalleryPicker.LIMIT))
+                var picked = SimilarGalleryPicker.pick(
+                    currentGid = gid,
+                    candidates = collected.values.toList(),
+                    currentTitle = detail.title,
+                    currentTags = detail.tags,
+                )
+                if (picked.size < SimilarGalleryPicker.LIMIT && seeds.size > 2) {
+                    fetch(SimilarGalleryPicker.fallbackSeeds(detail, limit = 2))
+                    picked = SimilarGalleryPicker.pick(
+                        currentGid = gid,
+                        candidates = collected.values.toList(),
+                        currentTitle = detail.title,
+                        currentTags = detail.tags,
+                    )
+                }
+                if (_state.value.detail?.gid == gid) {
+                    _state.update { it.copy(similar = picked, similarLoading = false) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update { it.copy(similar = emptyList(), similarLoading = false) }
+            }
+        }
+    }
+
     private fun load(force: Boolean) {
         if (loadJob?.isActive == true) {
             // Never drop a forced reload (refresh / login change) just because a
@@ -133,11 +246,19 @@ class GalleryDetailViewModel(
             return
         }
         val hasDetail = _state.value.detail != null
+        similarJob?.cancel()
+        thumbJob?.cancel()
         _state.update {
             it.copy(
                 loading = !hasDetail,
                 refreshing = hasDetail,
                 error = null,
+                similar = emptyList(),
+                similarLoading = false,
+                thumbRefs = emptyMap(),
+                thumbChunksLoaded = emptySet(),
+                thumbLoading = false,
+                thumbError = null,
             )
         }
         loadJob = viewModelScope.launch {
@@ -157,14 +278,22 @@ class GalleryDetailViewModel(
                         )
                     } ?: detail
                 }
+                val firstRefs = merged.previewPages.associateBy { it.index }
+                val firstExpected = 0 until minOf(THUMB_CHUNK_SIZE, merged.pages.coerceAtLeast(0))
+                val firstComplete = merged.pages > 0 && firstExpected.all { firstRefs.containsKey(it) }
                 _state.update {
                     it.copy(
                         detail = merged,
                         loading = false,
                         refreshing = false,
                         error = null,
+                        thumbRefs = firstRefs,
+                        thumbChunksLoaded = if (firstComplete) setOf(0) else emptySet(),
+                        thumbLoading = false,
+                        thumbError = null,
                     )
                 }
+                loadSimilar()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -184,6 +313,10 @@ class GalleryDetailViewModel(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val THUMB_CHUNK_SIZE = 20
     }
 
     // ---------------------------------------------------------------------

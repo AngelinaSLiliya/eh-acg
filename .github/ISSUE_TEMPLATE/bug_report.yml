@@ -1,0 +1,74 @@
+name: Bug 反馈
+description: 报告闪退、显示异常、功能不符合预期等问题
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量按模板填写。
+
+        **隐私提醒**：不要附带账号密码、Cookie、登录态或带 token 的图库链接；截图与日志请先自行打码。诊断信息可在应用内「设置 → 反馈与建议」复制后粘贴到下方对应栏。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      description: 在「设置 → 关于与免责声明」或应用内反馈页查看，例如 1.2.2 (15)
+      placeholder: "1.2.2 (15)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      description: 手机品牌/型号 + Android 版本 + 系统（MIUI/HyperOS/其他）
+      placeholder: "例如 Xiaomi 23127PN0CC / Android 15 / HyperOS 2"
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: 网络环境
+      options:
+        - 直连
+        - 系统 VPN / 代理
+        - 未开启网络
+        - 不确定
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题现象
+      description: 实际发生了什么？是否每次都出现？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开…
+        2. 点击…
+        3. 看到…
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望结果
+      description: 你期望它应该如何表现？
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息（可选）
+      description: 可在应用内「设置 → 反馈与建议 → 复制诊断信息」后粘贴于此；仅版本/设备/连接诊断摘要，不含 Cookie 或账号
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图或日志（可选）
+      description: 可直接拖入截图；debug 构建可附相关 `adb logcat` 片段，请先打码敏感信息
+      render: shell

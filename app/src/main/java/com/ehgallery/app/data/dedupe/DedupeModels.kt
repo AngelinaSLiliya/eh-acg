@@ -33,11 +33,21 @@ const val DEDUPE_STORE_SCHEMA_VERSION = 1
 
 /** Version of the grouping algorithm; bump when grouping semantics change. */
 /**
- * Bumped whenever the grouping/title rules change: 2 = additional bracket
- * information is no longer embedded in the main-title key (so the same extra in
- * the first segment or in a `|` subtitle no longer blocks a merge).
+ * Bumped whenever the grouping/title rules change:
+ * 2 = additional bracket information is no longer embedded in the main-title key
+ *     (so the same extra in the first segment or in a `|` subtitle no longer
+ *     blocks a merge).
+ * 3 = a round-bracket bilingual alias/subtitle group containing a top-level `|`
+ *     (e.g. `(Sorairo Encore | 天蓝色的Encore)`) is no longer compared as extra
+ *     information. Groups that match a non-author tag, plain `(Series A)`
+ *     groups, same-script `(Series A | Series B)` groups and square-bracket
+ *     groups are unchanged.
+ * 4 = a missing opening `(` before a recognised tag/author/activity/language
+ *     name followed by a stray `)` (e.g. `[Author]Blue Archive) [Chinese]`) is
+ *     repaired into an implicit round-bracket group, so it is compared as
+ *     `(Blue Archive)` instead of making the title uncertain.
  */
-const val DEDUPE_GROUPING_VERSION = 2
+const val DEDUPE_GROUPING_VERSION = 4
 
 /** Grouped view of the constants above, for callers that prefer namespacing. */
 object DedupeConstants {

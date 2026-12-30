@@ -7,6 +7,7 @@ package com.ehgallery.app.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -118,6 +120,7 @@ import com.ehgallery.app.data.model.ThemeMode
 import com.ehgallery.app.data.net.EhUrls
 import com.ehgallery.app.ui.UpdateHistory
 import com.ehgallery.app.ui.components.AvatarBubble
+import com.ehgallery.app.ui.reader.ReaderModeChoiceDialog
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Delete
@@ -161,6 +164,7 @@ fun SettingsRoute(
     )
     val auth by vm.auth.collectAsStateWithLifecycle()
     val themeMode by vm.themeMode.collectAsStateWithLifecycle()
+    val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
     val readerSettings by vm.readerSettings.collectAsStateWithLifecycle()
     val recommendSettings by vm.recommendSettings.collectAsStateWithLifecycle()
     val searchChineseOnlyByDefault by vm.searchChineseOnlyByDefault.collectAsStateWithLifecycle()
@@ -174,6 +178,7 @@ fun SettingsRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showClearDownloadsDialog by remember { mutableStateOf(false) }
+    var showReaderModeDialog by remember { mutableStateOf(false) }
     // Root vs. in-place sub-page. Stored as the enum name (String) so it
     // survives process death without relying on enum saveability.
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.ROOT.name) }
@@ -247,10 +252,13 @@ fun SettingsRoute(
                         SettingsPage.APPEARANCE -> AppearanceSection(
                             themeMode = themeMode,
                             onSelect = vm::setThemeMode,
+                            dynamicColor = dynamicColor,
+                            onDynamicColorChange = vm::setDynamicColor,
                         )
                         SettingsPage.READING -> ReadingSection(
                             settings = readerSettings,
                             onUpdate = vm::updateReaderSettings,
+                            onRequestModeDialog = { showReaderModeDialog = true },
                         )
                         SettingsPage.RECOMMEND -> RecommendationSection(
                             settings = recommendSettings,
@@ -291,6 +299,7 @@ fun SettingsRoute(
                             currentVersion = currentVersion,
                         )
                         SettingsPage.ABOUT -> AboutSection()
+                        SettingsPage.FEEDBACK -> FeedbackSection(diagnostics = diagnostics.result)
                         SettingsPage.ROOT -> Unit
                     }
                 }
@@ -364,6 +373,18 @@ fun SettingsRoute(
             },
         )
     }
+
+    if (showReaderModeDialog) {
+        ReaderModeChoiceDialog(
+            currentMode = readerSettings.mode,
+            onSelect = { mode ->
+                vm.updateReaderSettings(readerSettings.copy(mode = mode))
+                vm.setReaderModePrompted(true)
+                showReaderModeDialog = false
+            },
+            onDismiss = { showReaderModeDialog = false },
+        )
+    }
 }
 
 /** The settings root and every in-place sub-page reachable from it. */
@@ -378,6 +399,7 @@ private enum class SettingsPage {
     UPDATE_HISTORY,
     UPDATE,
     ABOUT,
+    FEEDBACK,
 }
 
 private val SettingsPage.title: String
@@ -392,6 +414,7 @@ private val SettingsPage.title: String
         SettingsPage.UPDATE_HISTORY -> "历史更新说明"
         SettingsPage.UPDATE -> "关于与更新"
         SettingsPage.ABOUT -> "关于与免责声明"
+        SettingsPage.FEEDBACK -> "反馈与建议"
     }
 
 /** One tappable row on the settings root: icon + title + current-state summary + chevron. */
@@ -490,6 +513,12 @@ private fun SettingsRootPage(
             title = "关于与免责声明",
             icon = Icons.Outlined.Info,
             summary = "$appName · 版本 ${BuildConfig.VERSION_NAME}",
+        ),
+        SettingsNavItem(
+            page = SettingsPage.FEEDBACK,
+            title = "反馈与建议",
+            icon = Icons.Outlined.Feedback,
+            summary = "GitHub Issues · Bug / 功能建议",
         ),
     )
     Column(modifier = Modifier.fillMaxSize()) {
@@ -668,7 +697,7 @@ private fun SettingsHeader(
 
 /** A section title with a tinted icon above a rounded card. */
 @Composable
-private fun SettingsSection(
+internal fun SettingsSection(
     title: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
@@ -947,6 +976,8 @@ private fun AccountIdentityBanner() {
 private fun AppearanceSection(
     themeMode: ThemeMode,
     onSelect: (ThemeMode) -> Unit,
+    dynamicColor: Boolean,
+    onDynamicColorChange: (Boolean) -> Unit,
 ) {
     SettingsSection(title = "外观", icon = Icons.Outlined.BrightnessAuto) {
         Text(
@@ -974,6 +1005,37 @@ private fun AppearanceSection(
                 )
             }
         }
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "莫奈取色（跟随壁纸）",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        "默认关闭。开启后使用系统壁纸动态取色（Material You）；关闭时使用 EH Acg 默认暖橙配色。"
+                    } else {
+                        "需要 Android 12 及以上系统；当前系统版本不支持，仍使用 EH Acg 默认配色。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                onCheckedChange = onDynamicColorChange,
+                enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            )
+        }
     }
 }
 
@@ -981,6 +1043,7 @@ private fun AppearanceSection(
 private fun ReadingSection(
     settings: ReaderSettings,
     onUpdate: (ReaderSettings) -> Unit,
+    onRequestModeDialog: () -> Unit,
 ) {
     SettingsSection(title = "阅读", icon = Icons.Outlined.MenuBook) {
         Text(
@@ -1095,6 +1158,13 @@ private fun ReadingSection(
             icon = Icons.Outlined.Lightbulb,
             text = "阅读模式、翻页方向、常亮可在阅读器菜单临时切换；预加载数量在此调整，立即生效。",
         )
+        Spacer(Modifier.height(10.dp))
+        TextButton(
+            onClick = onRequestModeDialog,
+            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+        ) {
+            Text("重新选择阅读方式（左右翻页 / 上下滚动）")
+        }
     }
 }
 
@@ -2535,7 +2605,7 @@ private fun ChoicePill(
 }
 
 @Composable
-private fun HintRow(
+internal fun HintRow(
     icon: ImageVector,
     text: String,
     modifier: Modifier = Modifier,

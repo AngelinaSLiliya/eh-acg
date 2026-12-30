@@ -18,18 +18,36 @@ data class DedupeTitleContext(
     val nonAuthorTagNames: Set<String> = emptySet(),
 ) {
     companion object {
-        fun from(meta: DedupeGalleryMeta): DedupeTitleContext = DedupeTitleContext(
-            artistNames = meta.artistNames,
-            groupNames = meta.groupNames,
-            nonAuthorTagNames = meta.tags.asSequence()
-                .filter {
-                    !it.namespace.trim().equals("artist", ignoreCase = true) &&
-                        !it.namespace.trim().equals("group", ignoreCase = true)
-                }
-                .map { DedupeText.normalize(it.name) }
-                .filter { it.isNotEmpty() }
-                .toSet(),
-        )
+        fun from(meta: DedupeGalleryMeta): DedupeTitleContext = fromTags(meta.tags)
+
+        /**
+         * Builds the same context from a plain gallery tag list. Used by
+         * callers that only have [com.ehgallery.app.data.model.GalleryTag]s
+         * (e.g. similar-recommendation title de-duplication), so their title
+         * signature matches the dedupe engine even for malformed titles like
+         * the missing-`(` Junjou Communication upload.
+         */
+        fun fromTags(tags: List<com.ehgallery.app.data.model.GalleryTag>): DedupeTitleContext =
+            DedupeTitleContext(
+                artistNames = tags.asSequence()
+                    .filter { it.namespace.trim().equals("artist", ignoreCase = true) }
+                    .map { DedupeText.normalize(it.name) }
+                    .filter { it.isNotEmpty() }
+                    .toSet(),
+                groupNames = tags.asSequence()
+                    .filter { it.namespace.trim().equals("group", ignoreCase = true) }
+                    .map { DedupeText.normalize(it.name) }
+                    .filter { it.isNotEmpty() }
+                    .toSet(),
+                nonAuthorTagNames = tags.asSequence()
+                    .filter {
+                        !it.namespace.trim().equals("artist", ignoreCase = true) &&
+                            !it.namespace.trim().equals("group", ignoreCase = true)
+                    }
+                    .map { DedupeText.normalize(it.name) }
+                    .filter { it.isNotEmpty() }
+                    .toSet(),
+            )
     }
 }
 
@@ -52,11 +70,22 @@ data class DedupeTitleContext(
  *        with only whitespace in between (`[English] [Fated Circle]`), unless
  *        it matches a non-author tag (e.g. `(Blue Archive)` is parentheses and
  *        is kept anyway; `[Blue Archive]` would be kept because of the tag).
+ *      - a round-bracket bilingual alias/subtitle group containing a top-level
+ *        `|`, e.g. `(Sorairo Encore | 天蓝色的Encore)`: it must have at least
+ *        two non-empty `|` alternatives and contain both Latin and non-Latin
+ *        letters. The `|` is the same alias separator as at the top level, so
+ *        the group is not content information. It is still kept as an extra
+ *        when it matches a known non-author tag (e.g.
+ *        `(Blue Archive | 蔚蓝档案)`).
  *    Everything else is kept as extra information and must match on both sides.
  *    Square-bracket-only adjacency is a deliberate conservative refinement:
  *    parentheses after a language marker (e.g. `(Series A)`) are kept, because
  *    losing a real content extra could allow a false merge, while keeping a
- *    translator group only causes a missed merge.
+ *    translator group only causes a missed merge. The alias rule is likewise
+ *    limited to round brackets with an explicit top-level `|` and mixed
+ *    Latin/non-Latin text; a plain `(Series A)`, a same-script
+ *    `(Series A | Series B)` and `(Sorairo Encore)` stay content extras that
+ *    must match.
  * 4. Issue normalization across ALL segments: full-width digits, `II`/`III`,
  *    `②`, `Vol.2`, `Volume 2`, `第2話/第2话`, `#2`, `上/中/下`,
  *    `前編/後編/前篇/后篇`, ranges (`1-37`, `1—37`, `1～37`, `Vol.1-3`),
@@ -66,6 +95,13 @@ data class DedupeTitleContext(
  *    main title is empty, a range is reversed, or sequence numbers conflict
  *    across segments (more than one distinct number without a collection/range
  *    marker). Uncertain signatures never match.
+ *    One narrow repair: a stray `)` whose preceding text (since the previous
+ *    bracket group) is itself a recognised activity / author / group / language
+ *    / non-author-tag name is turned into an implicit round-bracket group.
+ *    Real sample: `[Nanao Jyuukou (Nanao)]Blue Archive) [Chinese] Title` is
+ *    parsed like `[Nanao Jyuukou (Nanao)] (Blue Archive) [Chinese] Title`.
+ *    Any other stray or mismatched bracket still makes the title uncertain, and
+ *    the repair never invents an extra from unrecognised prose.
  *
  * Known conservative limitations (accepted by the spec): a translated main
  * title that was rewritten (not just given a `|` subtitle) will not match; an
@@ -189,7 +225,7 @@ object DedupeTitleParser {
         val extras = LinkedHashSet<String>()
         val issues = IssueAccumulator()
 
-        val firstScan = scanSegment(first)
+        val firstScan = scanSegment(first, context)
         if (!firstScan.certain) certain = false
         val firstClassified = classifyGroups(first, firstScan.groups, context)
         for (group in firstClassified) {
@@ -209,7 +245,7 @@ object DedupeTitleParser {
         val mainTitle = DedupeText.normalize(firstStripped)
 
         for (segment in rest) {
-            val scan = scanSegment(segment)
+            val scan = scanSegment(segment, context)
             if (!scan.certain) certain = false
             val classified = classifyGroups(segment, scan.groups, context)
             for (group in classified) {
@@ -258,7 +294,7 @@ object DedupeTitleParser {
         val certain: Boolean,
     )
 
-    private enum class GroupKind { ACTIVITY, AUTHOR, LANGUAGE, TRANSLATOR, OTHER }
+    private enum class GroupKind { ACTIVITY, AUTHOR, LANGUAGE, TRANSLATOR, ALIAS, OTHER }
 
     private data class ClassifiedGroup(val raw: RawGroup, val kind: GroupKind)
 
@@ -284,13 +320,19 @@ object DedupeTitleParser {
 
     /**
      * Extracts top-level bracket groups (nesting allowed) and returns the text
-     * outside all groups. Unclosed/mismatched/stray brackets make `certain=false`.
+     * outside all groups. Unclosed/mismatched/stray brackets make `certain=false`,
+     * except for the narrow missing-`(` repair described in [isRecognizedOrphan]:
+     * a stray `)` directly after a recognised tag/author/activity/language name
+     * closes an implicit `(...)` group around that name instead.
      */
-    private fun scanSegment(segment: String): ScannedSegment {
+    private fun scanSegment(segment: String, context: DedupeTitleContext): ScannedSegment {
         val groups = ArrayList<RawGroup>()
         val plain = StringBuilder()
         var certain = true
         var i = 0
+        // Index right after the previous group, i.e. where the current run of
+        // plain text starts; used to recover the text before a stray `)`.
+        var lastBoundary = 0
         while (i < segment.length) {
             val c = segment[i]
             if (c in OPEN_TO_CLOSE) {
@@ -324,9 +366,24 @@ object DedupeTitleParser {
                 val inner = segment.substring(start + 1, i - 1)
                 groups += RawGroup(start = start, endExclusive = i, inner = inner, open = c)
                 plain.append(' ')
+                lastBoundary = i
             } else if (c in CLOSE_TO_OPEN) {
-                certain = false
-                i++
+                val orphanRaw = segment.substring(lastBoundary, i)
+                val orphan = orphanRaw.trim()
+                if (certain && c == ')' && orphan.isNotEmpty() && isRecognizedOrphan(orphan, context)) {
+                    // Missing opening `(`, e.g. `[Author]Blue Archive) [Chinese]`:
+                    // treat the recognised text since the previous group as an
+                    // implicit `(...)` group so it is classified normally.
+                    plain.setLength(plain.length - orphanRaw.length)
+                    plain.append(' ')
+                    val start = lastBoundary + orphanRaw.indexOfFirst { !it.isWhitespace() }
+                    groups += RawGroup(start = start, endExclusive = i + 1, inner = orphan, open = '(')
+                    lastBoundary = i + 1
+                    i++
+                } else {
+                    certain = false
+                    i++
+                }
             } else {
                 plain.append(c)
                 i++
@@ -334,6 +391,20 @@ object DedupeTitleParser {
         }
         return ScannedSegment(plain = plain.toString(), groups = groups, certain = certain)
     }
+
+    /**
+     * True when [orphan] (the text before a stray `)`) is a known bracket
+     * payload: an activity, an author/group name, a language/version marker, or
+     * a non-author tag name. Only then is the missing `(` repaired. Arbitrary
+     * prose before a stray `)` is left uncertain, so a malformed title can never
+     * turn its main title into an extra and merge with another work.
+     */
+    private fun isRecognizedOrphan(orphan: String, context: DedupeTitleContext): Boolean =
+        isActivityGroup(orphan) ||
+            DedupeText.matchesAnyName(orphan, context.artistNames) ||
+            DedupeText.matchesAnyName(orphan, context.groupNames) ||
+            isLanguageOrVersionGroup(orphan) ||
+            DedupeText.matchesAnyName(orphan, context.nonAuthorTagNames)
 
     private fun classifyGroups(
         segment: String,
@@ -359,6 +430,8 @@ object DedupeTitleParser {
                     !DedupeText.matchesAnyName(group.inner, context.nonAuthorTagNames) ->
                     GroupKind.TRANSLATOR
 
+                isTitleAliasGroup(group.inner, group.open, context) -> GroupKind.ALIAS
+
                 else -> GroupKind.OTHER
             }
             out += ClassifiedGroup(group, kind)
@@ -369,6 +442,37 @@ object DedupeTitleParser {
     }
 
     private fun isSquareLike(open: Char): Boolean = open == '[' || open == '【'
+
+    /**
+     * A round-bracket group that lists alternative titles separated by a
+     * top-level `|` in two scripts, e.g. `(Sorairo Encore | 天蓝色的Encore)`.
+     * The `|` is the same subtitle/alias separator as at the top level, so the
+     * group is not content information. To stay conservative it must have at
+     * least two non-empty alternatives AND contain both Latin and non-Latin
+     * letters: a same-script `(Series A | Series B)` stays a content extra.
+     * A group that matches a known non-author tag (e.g.
+     * `(Blue Archive | 蔚蓝档案)`) is content and stays an extra; author,
+     * activity and language groups were already classified before this check.
+     * Square brackets are never treated as aliases (they are credit/metadata
+     * slots), and a plain `(Series A)` or `(Sorairo Encore)` stays an extra.
+     */
+    private fun isTitleAliasGroup(inner: String, open: Char, context: DedupeTitleContext): Boolean {
+        if (open != '(') return false
+        if (splitTopLevel(inner).count { it.isNotBlank() } < 2) return false
+        var hasLatin = false
+        var hasNonLatin = false
+        for (cp in inner.codePoints().toArray()) {
+            if (!Character.isLetter(cp)) continue
+            if (Character.UnicodeScript.of(cp) == Character.UnicodeScript.LATIN) {
+                hasLatin = true
+            } else {
+                hasNonLatin = true
+            }
+            if (hasLatin && hasNonLatin) break
+        }
+        if (!hasLatin || !hasNonLatin) return false
+        return !DedupeText.matchesAnyName(inner, context.nonAuthorTagNames)
+    }
 
     private fun isActivityGroup(inner: String): Boolean {
         val compact = buildString {

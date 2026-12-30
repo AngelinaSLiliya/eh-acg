@@ -42,6 +42,7 @@ class SettingsViewModel(
 ) : ViewModel() {
     val auth: StateFlow<AuthState> = repository.auth
     val themeMode: StateFlow<ThemeMode> = prefs.themeMode
+    val dynamicColor: StateFlow<Boolean> = prefs.dynamicColor
     val readerSettings: StateFlow<ReaderSettings> = prefs.readerSettings
     val recommendSettings: StateFlow<RecommendationSettings> = prefs.recommendSettings
     val searchChineseOnlyByDefault: StateFlow<Boolean> = prefs.searchChineseOnlyByDefault
@@ -124,8 +125,18 @@ class SettingsViewModel(
         prefs.setThemeMode(mode)
     }
 
+    /** 1.2.2: Material You dynamic color — manual opt-in, default off. */
+    fun setDynamicColor(enabled: Boolean) {
+        prefs.setDynamicColor(enabled)
+    }
+
     fun updateReaderSettings(settings: ReaderSettings) {
         prefs.setReaderSettings(settings)
+    }
+
+    /** 1.2.2: choosing a mode from Settings also counts as answering the first-run prompt. */
+    fun setReaderModePrompted(prompted: Boolean) {
+        prefs.setReaderModePrompted(prompted)
     }
 
     /** 基于收藏的推荐总开关；关闭时不生成/展示推荐，其余推荐选项保留用户选择。 */

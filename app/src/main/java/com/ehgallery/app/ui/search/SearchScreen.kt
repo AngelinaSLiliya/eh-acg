@@ -94,6 +94,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Velocity
 import androidx.lifecycle.Lifecycle
@@ -237,6 +238,27 @@ fun SearchRoute(
     val isUploaderPage = uploaderPage != null
     val isHome = isRoot && state.criteria.isDefault
     val isRecommendationHome = isHome && recommendation.mode == RecommendationMode.ACTIVE
+    // 1.2.2: pressing system Back on the root Search tab with an active search
+    // or filter clears the conditions and returns to the home feed instead of
+    // exiting the app. A second Back on the clean home behaves as before.
+    val hasSearchState = isRoot && (!state.criteria.isDefault || state.fieldText.isNotBlank())
+    BackHandler(enabled = hasSearchState && !showFilters) {
+        focusManager.clearFocus()
+        vm.clearAllAndSearch()
+    }
+    // 1.2.2: team/artist header links open a dedicated-looking tag page.
+    val singleTag = initialCriteria?.tags?.singleOrNull()
+    val singleTagNs = singleTag?.substringBefore(':', "")?.lowercase().orEmpty()
+    val tagPageTitle = when (singleTagNs) {
+        "group", "circle" -> "团队主页"
+        "artist", "a" -> "作者主页"
+        else -> "标签搜索"
+    }
+    val tagPageSubtitle = when (singleTagNs) {
+        "group", "circle" -> "该团队参与的作品"
+        "artist", "a" -> "该作者参与的作品"
+        else -> "按标签查找画廊"
+    }
     // Title of the compact top bar shown while the full SearchHeader is
     // collapsed: recommendation home -> "为你推荐", other home content ->
     // "搜索", and real search results -> "搜索结果".
@@ -490,11 +512,11 @@ fun SearchRoute(
                         // bar routes to the inline high-frequency tag panel.
                         onOpenFilters = { showFilters = true },
                         onBack = onBack,
-                        pageTitle = if (isUploaderPage) "上传者主页" else "标签搜索",
+                        pageTitle = if (isUploaderPage) "上传者主页" else tagPageTitle,
                         pageSubtitle = if (isUploaderPage) {
                             "上传者 · ${uploaderPage.orEmpty()}"
                         } else {
-                            "按标签查找画廊"
+                            tagPageSubtitle
                         },
                         suggestions = state.tagSuggestions,
                         showSuggestions = showSuggestions,

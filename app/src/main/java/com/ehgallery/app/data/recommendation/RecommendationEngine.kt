@@ -191,8 +191,13 @@ object RecommendationRotation {
  * hub feature), strongest first.
  */
 object RecommendationEngine {
-    /** Bumped whenever scoring/filtering semantics change; invalidates old caches. */
-    const val ALGORITHM_VERSION = 2
+    /**
+     * Bumped whenever scoring/filtering semantics change; invalidates old
+     * caches. v3 applies [RecommendationTagWeights]: parody boosted, content
+     * neutral, artist/group/circle reduced. v4 tunes the relative weights
+     * (parody 1.5, artist 0.8, group/circle 0.7) so old caches recompute.
+     */
+    const val ALGORITHM_VERSION = 4
 
     /** Bumped whenever the grouping contract changes; invalidates old caches. */
     const val GROUPING_VERSION = 1
@@ -223,6 +228,12 @@ object RecommendationEngine {
 
     /** High-specificity namespaces; never penalized as generic. */
     val HIGH_SPECIFICITY_NAMESPACES: Set<String> = TagPriors.HIGH_SPECIFICITY_NAMESPACES
+
+    /** Work / series namespaces (`parody`), boosted and preferred as seeds. */
+    val WORK_SERIES_NAMESPACES: Set<String> = RecommendationTagWeights.WORK_SERIES_NAMESPACES
+
+    /** Creator namespaces (artist / group / circle / cosplayer), reduced in weight. */
+    val CREATOR_NAMESPACES: Set<String> = RecommendationTagWeights.CREATOR_NAMESPACES
 
     /** Namespaces ignored completely by profile counting and seed selection. */
     val IGNORED_NAMESPACES: Set<String> = TagPriors.IGNORED_NAMESPACES
@@ -377,7 +388,8 @@ object RecommendationEngine {
      * Co-occurrence and hubs are built from the same corpus.
      *
      * Seeds: [selectSeeds] over the positive profile tags, excluding ignored/AI,
-     * hidden and "not interested" tags, high-specificity preferred. Hubs:
+     * hidden and "not interested" tags; work/series (`parody`) tags are
+     * guaranteed one slot when eligible, then high-specificity preferred. Hubs:
      * [CooccurrenceModel.hubCandidates] from the seeds, excluding all profile
      * tags / hidden / negative tags, non-generic, <= [MAX_HUB_TAGS].
      *
@@ -608,8 +620,10 @@ object RecommendationEngine {
      *   tag and not in [excludedTags] (hidden / "not interested" tags);
      * - weight desc, count desc, fullName asc (order of [tags] is re-sorted);
      * - at most [MAX_SEEDS_PER_NAMESPACE] per namespace, at most [MAX_SEEDS]
-     *   total; when any eligible high-specificity tag exists at least one is
-     *   included (replacing the weakest generic seed if all slots are full);
+     *   total; when any eligible work/series (`parody`) tag exists at least one
+     *   is included, replacing the weakest non-work/series seed if all slots are
+     *   full; then, when any eligible high-specificity tag exists, at least one
+     *   is included (replacing the weakest generic seed if all slots are full);
      * - when fewer than [MAX_SEEDS] seeds were found, the per-namespace cap is
      *   relaxed over the remaining eligible tags (still never language/reclass/
      *   temp/AI/excluded, still at most [MAX_SEEDS]).
@@ -648,6 +662,30 @@ object RecommendationEngine {
             if (selected.size >= MAX_SEEDS) break
             if ((perNamespace[tag.namespace] ?: 0) >= MAX_SEEDS_PER_NAMESPACE) continue
             add(tag)
+        }
+
+        // Prefer at least one work/series (parody) seed: this is the strongest
+        // signal for "same work/series" recommendations. If the slots are full,
+        // replace the weakest selected non-work/series seed.
+        val workSeries = eligible.filter { it.namespace in WORK_SERIES_NAMESPACES }
+        val hasWorkSeriesSeed = selected.any { name ->
+            workSeries.any { it.fullName == name }
+        }
+        if (workSeries.isNotEmpty() && !hasWorkSeriesSeed) {
+            val preferred = workSeries.first()
+            if (selected.size < MAX_SEEDS) {
+                add(preferred)
+            } else {
+                val victim = eligible.lastOrNull {
+                    it.fullName in selected && it.namespace !in WORK_SERIES_NAMESPACES
+                }
+                if (victim != null) {
+                    selected.remove(victim.fullName)
+                    perNamespace[victim.namespace] =
+                        ((perNamespace[victim.namespace] ?: 1) - 1).coerceAtLeast(0)
+                    add(preferred)
+                }
+            }
         }
 
         // Try to include at least one high-specificity seed when one is eligible.

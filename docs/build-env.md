@@ -342,3 +342,117 @@ APK 核对：
   2. **更新链路**：`GitHubUpdateClient.fetchLatest` 返回 `Update`，`versionName=1.2.1`、`versionCode=14`、`size=14475367`、`sha256=218ffd46f6f40a6ca9aa13d22a2c01f824d4bfef7a8a22d6fba1a88473696d11`、`notes` 含“详情页上传者可点击进入上传者主页”；`isNewerRelease(1.2.0/13)=true`、`(1.2.1/14)=false`；下载 APK HTTP 200，字节数 14,475,367，SHA-256 匹配。
 - 日志：`.analysis/eh-1.2.1-live-verify4.log`。
 - 未真机验证：上传者主页真机 UI/返回栈、筛选面板、系统安装器与数据保留。
+
+
+---
+
+## 42. **1.2.2 本地验收构建（2026-12-30，未推送 GitHub）**
+
+> 历史构建记录：后续修复与最终状态以 §43–§45（尤其 §45）为准。
+
+- 版本：1.2.2 / versionCode 15（app/build.gradle.kts）。按用户要求**先不发 GitHub / 不创建 Release**，本地验收后再决定发布。
+- 实现内容：
+  1. **详情页重做**：移除模糊封面背景与日文原标题；头部改为左侧小封面（96×136dp）+ 标题 + 心形收藏；团队/作者/上传者分别可点（团队/作者 → 对应标签主页“团队主页/作者主页”，上传者 → 上传者主页）；元信息只保留类型、评分（仅分数，不显示评分人数）、页数、收藏数；删除语言/大小/时间；标签平铺（排除 language/group/circle/artist/a，不再分组）；下载移至顶栏（点击弹确认框显示预计大小，页面不显示大小；支持下载中/已下载/继续下载/删除）；删除页面内 DownloadCard；标签后新增横向缩略图条（首屏 20 页 + 20 页/块懒加载，点击进入阅读器对应页）；新增相似推荐（按标签搜索、排除当前、评分降序取 5，无换一批，失败/空隐藏，最多 2 次搜索）；新增右下角回顶部悬浮按钮。
+  2. **数据层**：`GalleryPageRef.thumbUrl` + `GalleryDetailParser` 从 `#gdt` 内联 `background:url(...)`（兼容 img src/data-src）解析缩略图；`SimilarGalleryPicker`（seeds/pick 纯逻辑）；`GalleryDetailViewModel` 分块缩略图 + 相似推荐状态；`GalleryDetailRoute` 新增 `onOpenGallery`（AppRoot 接线）。
+  3. **阅读器**：`ReaderViewModel.loadAllThumbRefs()` 拉取全部 20 页预览块；顶栏 Grid 按钮 + 菜单“缩略图浏览” → 3 列 `LazyVerticalGrid` 弹层（当前页高亮、自动滚到当前页、点击跳页、离线用本地缩略图）；首次进入（内容就绪且 `reader_mode_prompted=false`）弹 `ReaderModeChoiceDialog`（左右翻页/上下滚动/暂不选择，选后写入 `ReaderSettings` 并标记）；菜单阅读模式/翻页方向改 `RadioButton`，保持屏幕常亮改 `Switch`，加分组小标题；设置 → 阅读 增加“重新选择阅读方式”。
+  4. **莫奈取色**：`AppPreferences.dynamicColor`（默认 false，手动开启）；`Theme.kt` 在 Android 12+ 且开启时用 `dynamicLight/DarkColorScheme`；`MainActivity` 传入；设置 → 外观 新增开关（低版本禁用并说明）。
+  5. **首页返回清筛选**：`SearchScreen` 根搜索页加 `BackHandler`：有搜索/筛选（或输入框有字）且未打开筛选面板时，返回先清空并回首页；再次返回才退出；标签/上传者页仍返回上一页。
+  6. **小米长截图兼容**：新增 `ui/system/LongScreenshotCompat.kt`（透明代理 View 挂 `android.R.id.content` 第 0 层，仅 MIUI/HyperOS 启用，`canScrollVertically` 恒 true，转发假触摸给 Compose 宿主，累计位移写入 scrollY，60,000px 上限/1.5s 会话重置）、`LongScreenshotDragAccumulator.kt`、`MainActivity` 在 `setContent` 后调用 `installLongScreenshotProxy()`；日志 tag `EH-Acg/LongScreenshot`。
+- 构建：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.2-build1.log`）；测试 **269 项 = 264 通过 + 5 项实时跳过**，0 失败；lint 0 Error / 32 Warning。
+- 产物（本地 `dist/`，未上传）：release **14,524,515 字节** SHA-256 `FE61FC2314288CAA8BC9253269D3BC044A3C3ABA4C653E5958774C4E1FA19BFA`（正式签名 `cf346f26dbd9a929e6ec908abe4f4ba69c193d63d83ea7b4a36e8c109ff847be`）；debug 21,365,582 字节 SHA-256 `D93C383363A35C5E0452D92577F048035C5383EA2AE79FB8A06E3188EB444EE3`。
+- 未真机验证（需用户本地确认）：详情页新布局/下载确认/缩略图跳页/相似推荐/回顶部；阅读器缩略图网格、首次弹窗、菜单单选；莫奈取色（Android 12+）；首页返回；小米系统长截图（MIUI/HyperOS 代理）。
+
+
+---
+
+## 43. **1.2.2 本地验收反馈修复（2026-12-30，build3，仍未推送 GitHub）**
+
+1. **两本《Melty Sugar Drop 2》未折叠（去重）**：根因唯一是 `TITLE_MISMATCH` 的 extras 不一致——B 标题 `(Sora iro Encore | 天蓝色的 Encore)` 是双语副标题/别名，被当作附加信息；mainTitle 均为 `melty sugar drop`、issues 均为 `{2}`、作者/分类/页数（38 vs 35：差 3 ≤ 3 且 3×100 ≤ 35×15）全部通过，真实封面哈希 dHash=0/aHash=2。修复：`DedupeTitleParser` 新增 `ALIAS` 分组（仅圆括号、含顶层 `|` 且≥2 个非空段、同时含拉丁与非拉丁字母、且不匹配非作者标签），不计入 extras；`DEDUPE_GROUPING_VERSION` 2→3（旧自动分组启动后重算）。新增 `MeltySugarDropDedupeTest`（5 项）。真实 gid：A=3534790、B=3490586。
+2. **详情页头部/标签/复制/收藏/元信息**：去掉“团队/作者”文字标签；团队/作者改为单行可横滑的紧凑胶囊（无 Material 48dp 最小触控高度，解决错位与标签上下间隙过大）；头部封面 100×152dp，标题 16sp/21sp 最多 3 行 + “展开/收起”（`onTextLayout` 检测溢出），折叠时标题+作者胶囊+上传者不超过封面高度；收藏心形移到顶栏、下载旁；复制改用系统 `ClipboardManager` + Toast（修复复制失效）；类型胶囊与评分/页数/收藏胶囊统一高度（`CategoryMetaPill`）。
+3. **缩略图可展开**：详情页缩略图支持“展开/收起”——折叠为横向条，展开为 4 列向下网格（可“加载更多缩略图”，显示已加载/总页数）；详情页本地缩略图仅在下完时计算（避免下载中 O(N²) stat）。
+4. **相似推荐去重**：`SimilarGalleryPicker.pick` 增加按规范化主标题 key 去重并排除当前作品同标题版本（不同版本折叠为评分最高的一本）；新增对应测试。
+5. **阅读器审计修复**：`loadAllThumbRefs` 先拉当前页所在块再按距离拉邻块、块间 250ms、关闭弹层取消（`cancelThumbRefs`）、与 `ensurePageRef` 共用 `refMutex` 并改为增量合并（修复并发覆盖丢块）；缩略图网格改 `GridCells.Adaptive(92dp)` + `aspectRatio(0.72)`；移除顶栏独立 Grid 图标（保留菜单“缩略图浏览”，避免标题被挤）；`localPagePaths` 仅在弹层打开时计算；离线提示等待首次模式弹窗关闭；chrome 自动隐藏考虑缩略图弹层；设置里重新选择阅读方式也标记已提示；弹窗文案通用化。
+6. **小米长截图代理加固（仍为实验性，需小米真机复验）**：位移累计改 Float 保留分数像素并 clamp 0..60,000、方法同步、新增 `reset()`/`isAtEnd`；`canScrollVertically` 按方向与触顶返回；UP 后 4 秒空闲重置（新会话从 0 开始）；`dispatchTouchEvent` 转发成功返回 true；转发坐标整体上移 140dp（避免 MIUI 底部假触摸命中 App 底部导航栏导致不滚动）；仅 SDK≥31 且小米/Redmi/Poco（Build 字段优先、MIUI 属性兜底）安装；加 DOWN/UP 日志。单测 +3（分数像素、reset、atEnd）。
+7. 构建：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL（`.analysis/eh-1.2.2-build3.log`，测试补跑 `.analysis/eh-1.2.2-test2.log`）；测试 **278 项 = 273 通过 + 5 项实时跳过**，0 失败；lint 0 Error / 32 Warning。产物：release 14,524,515 字节 SHA-256 `E107960EC84C6E40AAF525E1010A104826645A60D1D086AEAB21EA0AA40584CD`；debug 21,697,572 字节 SHA-256 `900D9949EC80021BAD5FB57A622F530C7FC274A4446C776BF31FBCE9668C3ADE`。
+8. 并行子 Agent：`dedupe-fix`（定位并修复上述去重）、`miui-audit`（只读审计，提出会话重置/返回值/底部导航/方向等风险，已按建议加固）、`reader-audit`（只读审计，提出缩略图抓取顺序/取消/并发覆盖/网格/顶栏等，已修复）；另有 `probe` 确认子 Agent 可用。
+
+
+---
+
+## 44. **1.2.2 本地验收第二轮反馈修复（2026-12-30，build5，仍未推送 GitHub）**
+
+> 历史构建记录：§44 中权重 1.6/0.6/0.5 与 `ALGORITHM_VERSION` 3 已被 §45 的最终值（parody 1.5 / artist 0.8 / group 0.7、`ALGORITHM_VERSION` 4）取代。
+
+1. **《Junjou Communication / 纯情亲密交流》两本未折叠（gid 4439610 30 页、4438870 31 页；日文版 4438529 30 页）**：根因是 A 标题 `...]Blue Archive) ...` 缺少左括号，孤立 `)` 使标题 `certain=false` 且 `blue archive` 漏进 mainTitle（`blue archive junjou communication`），A↔B/A↔C 直接 `TITLE_UNCERTAIN`；页数（30/31/30）与封面哈希（dHash/aHash 9/1、6/0、7/1）均通过。修复：`DedupeTitleParser.scanSegment` 在孤立 `)` 前文本恰为已识别活动/作者/社团/语言/非作者标签名时修成隐式 `(...)` 组（`isRecognizedOrphan`），未识别正文后孤立 `)`、孤立 `]` 仍 `certain=false`。`DEDUPE_GROUPING_VERSION` 3→4。新增 `JunjouCommunicationDedupeTest` 5 项，dedupe 专项 29 通过。
+2. **《Melty Sugar Drop 2》（3534790 38 页 vs 3490586 35 页）**：上一轮已修复（`ALIAS` 分组，`DEDUPE_GROUPING_VERSION` 2→3），本轮回归通过。`MeltySugarDropDedupeTest` 5 项。
+3. **推荐权重**：新增 `RecommendationTagWeights` 统一表，应用到 profile/种子/TF-IDF 向量/余弦与 Jaccard/hub/matchedTags。权重：`parody` 1.6、`character` 1.1、内容标签 1.0、`cosplayer` 0.7、`artist` 0.6、`group`/`circle` 0.5；`language/reclass/temp` 0、AI 排除。`TagPriors.GENERIC_TAG_FACTOR` 0.6→1.0（内容基准中性化）；hub 贡献改用 `staticWeight`；`selectSeeds` 增加 parody 种子保障；`ALGORITHM_VERSION` 2→3 使旧推荐缓存失效。排序验证：`parody 0.5159 > 内容 0.4303 > artist 0.3852 > group 0.3761 > 未命中 parody 0.2859`。新增 `RecommendationTagWeightsTest` 5 项；推荐包 36 通过。
+4. **标题复制与长按选择**：`AppPreferences` 新增一次性 `detail_copy_hint_shown`；详情页顶栏在复制图标下方首次显示小引导条「点复制图标一键复制标题 · 长按标题可选择文字」（6 秒自动隐藏，可手动关闭，点复制即隐藏）；标题包 `SelectionContainer`，长按可选择复制；顶栏一键复制保留（系统 ClipboardManager + Toast「已复制标题」）。
+5. **复制引导自动隐藏**：`LaunchedEffect(Unit)` 读取一次性标记，避免写入标记导致 effect 重启、6 秒自动隐藏被取消；点复制/手动关闭立即隐藏。
+6. **缩略图空白/错位**：真实详情页 `#gdt` 是雪碧图（同一 chunk 共用同一 webp，靠 `background-position -200px 0` 切片）。解析器新增 `thumbWidth/thumbHeight/thumbOffsetX/thumbOffsetY`（`parsePreviewThumb`，兼容 `-0px 0` 无单位 y 偏移）；新增 `ThumbCropTransformation` 按偏移/尺寸裁切；详情页缩略图条/展开网格与阅读器缩略图网格均改用 `Size.ORIGINAL` + 裁切；相似推荐骨架下加「正在加载相似推荐…」。
+7. **相似推荐重复**：`SimilarGalleryPicker.pick` 增加规范化主标题 key 去重（同作品不同版本保留评分最高），排除当前作品其他版本；`SimilarGalleryPickerTest` 增补。
+8. **其余 UI 反馈**（沿用 build3）：团队/作者紧凑横滑胶囊、标题 3 行 + 展开/收起、收藏移到顶栏下载旁、标签间距紧凑、分类胶囊与评分/页数/收藏数同尺寸、缩略图展开/收起、相似推荐去重。
+9. **审计加固**（沿用 build3）：阅读器缩略图当前块优先/250ms/关闭取消/增量合并、自适应网格、移除顶栏独立 Grid 按钮；小米代理分数像素、0..60000 clamp、空闲 4s 重置、按方向/触顶 canScrollVertically、转发坐标上移 140dp、仅 Android 12+ 且 Xiaomi/Redmi/Poco、`EH-Acg/LongScreenshot` 日志。
+10. **完整构建（build5）**：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL；测试 **288 项 = 283 通过 + 5 跳过，0 失败**；lint **0 Error / 32 Warning**；release 14,540,899 字节 SHA-256 `0ED4DA67D59DD4A52B687C0F60A110BF6DE0ABD811A113A88F9AB912A380D464`；debug 21,984,017 字节 SHA-256 `0C3BB4D394B0180C0E77EF52D57247551C489F7907751B1C0733C029D1B14658`；`dist/EH Acg-1.2.2-release.apk`、`dist/EH Acg-1.2.2-debug.apk` 已更新；release versionCode 15 / versionName 1.2.2，签名 `cf346f26…f847be`。
+11. **未真机验证（需用户本地确认）**：Junjou 两本（及日文版）是否折叠；推荐流是否更偏蔚蓝档案/碧蓝航线等大 tag、作者/团体刷屏减少；标题小引导/长按选择/一键复制；详情页与阅读器缩略图雪碧图裁切是否正确显示；相似推荐去重；标题 3 行与展开、团队/作者胶囊对齐、标签间距与尺寸、收藏位置；小米长截图（logcat tag `EH-Acg/LongScreenshot`、`LongScreenshotUtils`、`findMainScrollView`）。
+
+
+---
+
+## 45. **1.2.2 推荐权重最终微调（2026-12-30，build6，仍未推送 GitHub）**
+
+- 用户最终确认权重：`parody` 1.6→**1.5**、`artist` 0.6→**0.8**、`group`/`circle` 0.5→**0.7**；`character` 1.1、内容标签 1.0、`cosplayer` 0.7、`language/reclass/temp` 0、AI 排除保持不变。
+- `RecommendationEngine.ALGORITHM_VERSION` **3→4**，已有 v3 推荐缓存（build5 生成）自动失效并按新权重重算；`RecommendationTagWeightsTest` 数值断言同步（parody 1.5、artist 0.8、group/circle 0.7；profile LIKE ×2：3.0/1.6/1.4；hub 同共现：0.75/0.4/0.35），排序断言仍为 `parody > 内容 > artist > group > 未命中 parody`。
+- 同步更新应用内 `UpdateHistory`/`WhatsNewDialog`、`README.md`、`docs/release-notes-1.2.2.md`、`docs/1.2.2-local-test-checklist.md`。
+- **完整构建（build6，与 build5 同代码基线仅权重/文案/版本号变化）**：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL；测试 **288 项 = 283 通过 + 5 跳过，0 失败**；lint **0 Error / 32 Warning**；release 14,540,899 字节 SHA-256 `80CE061DF3B37BF9AA1C0D45FEC13865D2815126E965C9738B26A725DA9546A5`；debug 22,270,802 字节 SHA-256 `D680FCE6916281CFCE7FEC22A4636AFBBE93E590CA9A07EE27F6524E37897E6A`；`dist/EH Acg-1.2.2-release.apk`、`dist/EH Acg-1.2.2-debug.apk` 已更新；release versionCode 15 / versionName 1.2.2，正式签名 `cf346f26…f847be`。
+- 未真机验证：推荐流在 1.5/0.8/0.7 下是否达到预期（更偏蔚蓝档案/碧蓝航线等作品大 tag，作者/团体仅适度降权）；升级后旧推荐缓存自动失效重算。
+
+
+---
+
+## 46. **1.2.2 更新内容审计与修复（2026-12-30，build7，仍未推送 GitHub）**
+
+### 审计发现并修复（2 个并行只读 Agent：release-audit / feature-audit）
+1. **相似推荐去重缺少标签上下文（高）**：`SimilarGalleryPicker.pick` 之前只调用 `DedupeTitleParser.parse(title)`，Junjou A（缺左括号）的 key 会变成 `blue archive junjou communication`，导致当前作品的其他版本漏排/不折叠；且只按 mainTitle 去重会误折叠同主标题不同系列。修复：`DedupeTitleContext` 新增 `fromTags(tags)`；`pick` 新增 `currentTags` 参数（ViewModel 传 `detail.tags`），候选使用自身 `item.tags`；签名 key 改为「certain 主标题 + extras（系列/角色上下文）」，uncertain 时回退规范化原始标题；空标题候选直接跳过。新增 3 项测试（Junjou 真实标题排除/折叠、Summer 蓝档 vs 碧蓝不误折叠 + 空标题跳过、fallback 种子）。
+2. **相似推荐回退种子过窄（中）**：原回退取 `seeds.take(2)`（通常 group+artist）。新增 `fallbackSeeds`：优先 `parody`、`character`，否则按原 seeds 顺序；`GalleryDetailViewModel` 改用它。
+3. **去重 v4 升级窗口（高）**：原 `init` 先 `applyAutoGroups(emptyList())`（立即写 groupingVersion=4）再异步 `recomputeGroups()`；若重算中途杀进程/写失败，自动组永久为空且不再重算。修复：升级时不清空、不提前写版本，后台直接 `recomputeGroups()`；重算成功由 `applyAutoGroups(result)` 原子切换分组+版本；无缓存元数据时才清空自动组并升版本。重算中途退出则下次启动仍检测到旧版本并重试。
+4. **缩略图补块与分块完整性（中）**：`GalleryDetailViewModel.loadNextThumbChunk` 仅在整块期望页都有 ref 时标记已加载；不完整保留错误并允许重试；首块同理判定。`ReaderViewModel.loadAllThumbRefs(localPages)` 跳过本地已下载页/整块，单块 `try/catch` 失败不中断后续块，`cancelThumbRefs`/`loadDetail` 用 generation 防旧 job 的 finally 清掉新 job 引用；`ReaderScreen` 传入 `localPagePaths.keys`。
+5. **雪碧图裁切边界（低）**：`ThumbCropTransformation` 改为严格检查 `offset+width/height <= 输入`，不满足回退整图，避免裁出 1px 条。
+6. **复制引导状态（低）**：`detail_copy_hint_shown` 改为完整展示 6 秒后/手动关闭/点复制时才持久化，配置变更或旋转不会再永久丢提示；复制/关闭立即持久化。
+7. **大字体头部高度（低）**：按 `LocalDensity.fontScale` 调整折叠态标题行数（<1.1 为 3 行，≥1.1 为 2 行，≥1.35 为 1 行），展开仍显示完整标题，维持标题+作者+上传者在 152dp 封面高度内。
+8. **小米代理线程安全（低）**：`LongScreenshotScrollProxyView.dispatchTouchEvent` 把 `dragging`/`drag`/Handler 操作全部移入主线程（`handleTouch`），后台线程先拷贝事件再 `post`；`canScrollVertically` 仍线程安全。
+9. **文档一致性修复**：README 去掉过时的“收藏心形在头部 / 顶栏缩略图按钮 / 3 列 / 体积 13.5MB”，更新为顶栏收藏、菜单入口+自适应网格、约 14.5MB；README 发布说明明确 1.2.2 尚未推送、发布后应用内才能检查到；checklist Melty 条目 `DEDUPE_GROUPING_VERSION` 3→4；权重列表补齐 `character ×1.1` 与内容 ×1.0、`group/circle ×0.7`；小米门槛统一为 Android 12+；build-env §42/§44 标注历史记录以 §45 为准；ReaderScreen 注释 3-column→adaptive；README/清单同步相似推荐“作品标题（含系列/标签上下文）去重”。
+
+### 仍为已知限制（未改）
+- 相似推荐每次只取标签搜索结果第一页（约 25–50 条）再按评分排序，未翻更多页；“评分最高 5 本”是在该批候选内。
+- 折叠态缩略图条的“加载失败 点击重试”在页数多时仍位于条尾（展开网格中在加载更多按钮处）。
+- 雪碧图每页以 `Size.ORIGINAL` 解码整张 sprite 再裁切（行为正确但有 CPU/内存开销）；线上若改用独立 `background-position:` 属性仍按 0 偏移处理。
+- 小米长截图代理仍属实验性，仅 Android 12+ 小米设备启用；需真机复验。
+- `docs/ui-contract.md` / `docs/real-account-checklist.md` 仍为 1.1.2/build4 历史文档，未纳入本次 1.2.2 同步范围。
+
+### 构建（build7）
+- `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL
+- 测试 **291 项 = 286 通过 + 5 项实时跳过**，0 失败；lint **0 Error / 32 Warning**
+- release：14,540,899 字节，SHA-256 `162FF63D1C1E1F9DA5418DF5A69CED539CFE1C0E3134165CDFF26A5B5C162802`（正式签名 `cf346f26…f847be`，versionCode 15 / 1.2.2）
+- debug：22,270,802 字节，SHA-256 `C14DEC76E0CAFB069A18A89F170064DABCF63D0688A72034BFDBD382A3BD920C`
+- `dist/EH Acg-1.2.2-release.apk`、`dist/EH Acg-1.2.2-debug.apk` 已更新；未 commit/未 push/未创建 Release。
+
+
+---
+
+## 47. **1.2.2 反馈渠道：仅 GitHub Issues（Bug / 功能建议）（2026-12-30，build8，仍未推送 GitHub）**
+
+- 用户确认：只做 GitHub Issues，只保留 **Bug / 功能建议** 两类，不做邮箱、不做自建后端、不做去重专项模板。
+- 应用内：`设置` 根页新增 **「反馈与建议」** 入口（`SettingsPage.FEEDBACK`，`FeedbackSection.kt`）：
+  - 「报告 Bug」→ `https://github.com/AngelinaSLiliya/eh-acg/issues/new?template=bug_report.yml`
+  - 「功能建议」→ `https://github.com/AngelinaSLiliya/eh-acg/issues/new?template=feature_request.yml`
+  - 「查看已有反馈」→ Issues 列表。
+  - 页面明确说明需要 GitHub 账号、应用不会自动上传；无邮箱/后端入口。
+  - 「诊断信息（可选）」：本机生成、`SelectionContainer` 可选中、可一键复制（Toast「诊断信息已复制，可粘贴到 Issue 中」）。`FeedbackInfo.diagnosticSummary` 只含：应用版本/versionCode/构建类型、设备厂商+型号、Android 版本/SDK、最近一次连接诊断各目标状态/耗时/是否重试/问题分类（或“尚未运行”）；**不包含** `detail` 自由文本、`hostShown`、Cookie、账号、历史、图库标题/URL。
+- 仓库模板（`.github/ISSUE_TEMPLATE/`）：
+  - `bug_report.yml`：应用版本、设备与系统、网络环境（直连/VPN/无网络/不确定）、问题现象、复现步骤、期望结果、可选诊断信息、可选截图/日志（`render: shell`）；label `bug`。
+  - `feature_request.yml`：使用场景/问题、期望效果、可选替代方案、可选应用版本；label `enhancement`。
+  - `config.yml`：`blank_issues_enabled: false`，只显示上述两个模板。
+- 纯逻辑新增 `data/feedback/FeedbackInfo.kt` + `FeedbackInfoTest` 4 项（URL、无诊断摘要、隐私脱敏/状态摘要、整体超时标记）。
+- 文档同步：README 新增「反馈与建议」章节与设置条目；`UpdateHistory` 1.2.2 新增反馈渠道条；`WhatsNewDialog` 新增「GitHub Issues 反馈」；`1.2.2-local-test-checklist.md` 新增第 8 节；release-notes 同步。
+- **完整构建（build8）**：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL；测试 **295 项 = 290 通过 + 5 跳过，0 失败**；lint **0 Error / 32 Warning**；release 14,557,283 字节 SHA-256 `75E281184637058276A6E9A76B2501466A99095B53309E99F0BE02D94E75D322`；debug 22,270,802 字节 SHA-256 `967EC460554F8ECB7BF9ADFF2E988139677E849F8D6736E9C45D501500D95928`；release versionCode 15 / versionName 1.2.2，正式签名 `cf346f26…f847be`；`dist/EH Acg-1.2.2-release.apk`、`dist/EH Acg-1.2.2-debug.apk` 已更新。
+- 未真机验证：设置 → 反馈与建议页面视觉与滚动、两个模板在真实浏览器/GitHub 账号下的打开与字段显示、复制诊断信息 Toast/剪贴板、无浏览器时 Toast 兜底。YAML 模板已通过本地解析校验。

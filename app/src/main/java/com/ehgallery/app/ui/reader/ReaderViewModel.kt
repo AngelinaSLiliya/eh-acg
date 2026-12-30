@@ -127,6 +127,8 @@ class ReaderViewModel(
     private var detailJob: Job? = null
     private var prefetchJob: Job? = null
     private var prefetchAheadJob: Job? = null
+    private var thumbRefsJob: Job? = null
+    private var thumbRefsGeneration: Int = 0
     private var sheetJob: Job? = null
     private var favoriteRefreshJob: Job? = null
     private var lastSeenLoggedIn: Boolean = repository.auth.value.isLoggedIn
@@ -197,6 +199,9 @@ class ReaderViewModel(
         detailJob?.cancel()
         prefetchJob?.cancel()
         prefetchAheadJob?.cancel()
+        thumbRefsJob?.cancel()
+        thumbRefsJob = null
+        thumbRefsGeneration++
         sheetJob?.cancel()
         favoriteRefreshJob?.cancel()
         pageJobs.values.forEach { it.cancel() }
@@ -547,17 +552,99 @@ class ReaderViewModel(
     private suspend fun ensurePageRef(index: Int): GalleryPageRef = refMutex.withLock {
         _state.value.pageRefs[index]?.let { return@withLock it }
         val firstChunk = index / PREVIEW_CHUNK_SIZE
-        val refs = _state.value.pageRefs.toMutableMap()
         for (chunk in listOf(firstChunk, firstChunk - 1, firstChunk + 1)) {
             if (chunk < 0) continue
             val fetched = repository.getGalleryPreviewChunk(gid, token, chunk)
             if (fetched.isNotEmpty()) {
-                fetched.forEach { refs[it.index] = it }
-                _state.update { it.copy(pageRefs = refs.toMap()) }
+                // Merge into the latest state (never overwrite refs added by
+                // the thumbnail loader concurrently).
+                _state.update { current ->
+                    current.copy(pageRefs = current.pageRefs + fetched.associateBy { it.index })
+                }
             }
-            refs[index]?.let { return@withLock it }
+            _state.value.pageRefs[index]?.let { return@withLock it }
         }
         throw EhException.Parse("找不到第 ${index + 1} 页的地址，请重试。")
+    }
+
+    /**
+     * 1.2.2 thumbnail browser: fetch remaining 20-page preview chunks so the
+     * grid has site-provided preview URLs for all pages. Best-effort: a failed
+     * chunk does not abort later chunks and missing pages show placeholders;
+     * pages already available locally (downloaded) are skipped entirely, so a
+     * complete download makes no preview requests. No full page images are
+     * downloaded here.
+     *
+     * @param localPages indexes whose local file is already available.
+     */
+    fun loadAllThumbRefs(localPages: Set<Int> = emptySet()) {
+        if (_state.value.totalPages <= 0 || _state.value.offline) return
+        if (thumbRefsJob?.isActive == true) return
+        val generation = ++thumbRefsGeneration
+        thumbRefsJob = viewModelScope.launch {
+            try {
+                val total = _state.value.totalPages
+                val chunkCount = (total + PREVIEW_CHUNK_SIZE - 1) / PREVIEW_CHUNK_SIZE
+                val currentChunk = (_state.value.currentPage / PREVIEW_CHUNK_SIZE)
+                    .coerceIn(0, (chunkCount - 1).coerceAtLeast(0))
+                // Current page's chunk first, then neighbours, so the grid
+                // around the current page is populated immediately.
+                val order = (0 until chunkCount).sortedBy { kotlin.math.abs(it - currentChunk) }
+                var fetchedAny = false
+                for (chunk in order) {
+                    val first = chunk * PREVIEW_CHUNK_SIZE
+                    val last = minOf(first + PREVIEW_CHUNK_SIZE, total) - 1
+                    val haveAll = (first..last).all {
+                        _state.value.pageRefs.containsKey(it) || it in localPages
+                    }
+                    if (haveAll) continue
+                    // Gentle spacing between preview-chunk requests; the job is
+                    // cancelled when the thumbnail sheet closes.
+                    if (fetchedAny) delay(THUMB_CHUNK_DELAY_MS)
+                    try {
+                        val fetched = refMutex.withLock {
+                            val stillMissing = !(first..last).all {
+                                _state.value.pageRefs.containsKey(it) || it in localPages
+                            }
+                            if (!stillMissing) {
+                                emptyList()
+                            } else {
+                                repository.getGalleryPreviewChunk(gid, token, chunk)
+                            }
+                        }
+                        if (fetched.isNotEmpty()) {
+                            fetchedAny = true
+                            _state.update { current ->
+                                current.copy(pageRefs = current.pageRefs + fetched.associateBy { it.index })
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Best-effort per chunk: keep trying the remaining chunks
+                        // so one transient failure does not leave every later
+                        // page without a preview.
+                        fetchedAny = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // best-effort; individual pages still load lazily when opened
+            } finally {
+                // Only clear the reference if this job is still the current one
+                // (a quick close/reopen can start a newer job before this finally
+                // block runs).
+                if (thumbRefsGeneration == generation) thumbRefsJob = null
+            }
+        }
+    }
+
+    /** Cancels an in-flight thumbnail-ref prefetch (sheet dismissed). */
+    fun cancelThumbRefs() {
+        thumbRefsGeneration++
+        thumbRefsJob?.cancel()
+        thumbRefsJob = null
     }
 
     private fun recordReading(page: Int) {
@@ -795,6 +882,7 @@ class ReaderViewModel(
 
     private companion object {
         const val PREVIEW_CHUNK_SIZE = 20
+        const val THUMB_CHUNK_DELAY_MS = 250L
         const val PREFETCH_DELAY_MS = 220L
         /** Shorter settle delay for the very first page of a reading session. */
         const val PREFETCH_FIRST_DELAY_MS = 100L

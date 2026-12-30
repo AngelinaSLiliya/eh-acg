@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Feedback
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PersonAdd
@@ -46,34 +47,44 @@ private data class WhatsNewItem(
 
 private val whatsNewItems = listOf(
     WhatsNewItem(
-        icon = Icons.Outlined.FilterList,
-        title = "合并重复修复",
-        detail = "标题解析不再把括号附加信息（如 (Blue Archive)）拼进主标题：同一附加信息在首段或“|”副标题中都统一比较，修复 LOVE RECETTE、Houkago Kyouhansha 等作品中/英/韩/日版本漏合并；附加信息不同仍不会合并。",
+        icon = Icons.Outlined.Person,
+        title = "详情页重做",
+        detail = "小封面 + 标题（最多 3 行，可展开/收起；长按可选择文字，顶栏一键复制并带小引导）；团队、作者、上传者可分别点进主页；收藏移到顶栏下载旁；评分只显示分数；标签平铺并收紧间距；缩略图横向条可展开为网格并点击跳页；相似推荐按作品标题（含系列/标签上下文）去重；回顶部按钮。",
     ),
     WhatsNewItem(
         icon = Icons.Outlined.Update,
-        title = "旧分组自动重算",
-        detail = "升级到 1.2.1 后，旧规则算出的自动分组会在后台清除并重新计算（保留人工拆分/合并/屏蔽与设置），无需手动清缓存。",
+        title = "下载与阅读器",
+        detail = "下载移到顶栏：点击后才弹确认框显示预计大小，页面不再显示大小；阅读器菜单新增缩略图浏览（自适应网格、当前页高亮、点击跳页）；首次进入弹窗选择左右翻页/上下滚动（设置 → 阅读可重选）；阅读菜单改为单选圆点与开关。",
     ),
     WhatsNewItem(
         icon = Icons.Outlined.Search,
-        title = "移除搜索本地排序",
-        detail = "搜索结果不再提供本地排序入口：始终按站点顺序显示，加载新页直接追加，不再出现“新页内容被重新排到上方”。",
+        title = "首页返回清筛选",
+        detail = "首页搜索或筛选后按系统返回键，会先清空条件回到首页，而不是直接退出；再按一次才退出。",
+    ),
+    WhatsNewItem(
+        icon = Icons.Outlined.FavoriteBorder,
+        title = "推荐更偏作品大 tag",
+        detail = "适度降低作者/团体标签权重（artist ×0.8、group/circle ×0.7），提高作品/系列大 tag：parody ×1.5（如蔚蓝档案、碧蓝航线）与 character ×1.1，内容标签保持中性 ×1.0；旧推荐缓存自动失效重算。",
+    ),
+    WhatsNewItem(
+        icon = Icons.Outlined.FilterList,
+        title = "去重与缩略图修复",
+        detail = "双语副标题别名不再阻断合并；标题缺失左括号的拼写问题可保守修复（如 Junjou Communication）；缩略图按站点雪碧图切片裁切显示，不再错位或空白。",
     ),
     WhatsNewItem(
         icon = Icons.Outlined.AutoAwesome,
-        title = "新开屏图标",
-        detail = "开屏改用新的插画图标（约 2 秒，显示版本号），启动网络检查与弹窗队列保持不变。",
+        title = "莫奈取色",
+        detail = "Android 12+ 可在 设置 → 外观 手动开启“莫奈取色（跟随壁纸）”，默认关闭；关闭时保持 EH Acg 默认暖橙配色。",
     ),
     WhatsNewItem(
-        icon = Icons.Outlined.Person,
-        title = "上传者主页",
-        detail = "详情页点击“上传者 · 名字”即可进入上传者主页，只显示该上传者发布的作品；可在其范围内继续关键词、标签、语言、分类等筛选。",
+        icon = Icons.Outlined.Feedback,
+        title = "GitHub Issues 反馈",
+        detail = "设置 → 反馈与建议：仅提供 Bug 反馈与功能建议两个 GitHub Issue 模板；可复制本机诊断摘要（版本、设备/系统、连接诊断状态，不含 Cookie/账号/历史），应用不会自动上传任何内容。",
     ),
     WhatsNewItem(
         icon = Icons.Outlined.Settings,
-        title = "去重与更新设置",
-        detail = "设置 → 推荐 可调整合并重复总开关、推荐中过滤已读作品组、取消全部屏蔽与提前恢复站点请求；设置 → 关于与更新 可检查更新、下载并在系统安装器中安装。",
+        title = "小米长截图兼容",
+        detail = "针对 Android 12+ 的小米 / Redmi / Poco（MIUI / HyperOS）系统长截图做了兼容（仅小米设备启用），在列表、设置、详情与纵向阅读页可尝试系统“截长屏”。",
     ),
 )
 

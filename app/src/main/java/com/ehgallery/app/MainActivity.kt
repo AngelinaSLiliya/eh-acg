@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ehgallery.app.data.model.ThemeMode
 import com.ehgallery.app.ui.AppRoot
+import com.ehgallery.app.ui.system.installLongScreenshotProxy
 import com.ehgallery.app.ui.theme.EhGalleryTheme
 
 class MainActivity : ComponentActivity() {
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as EhApp).container
         setContent {
             val themeMode by container.prefs.themeMode.collectAsStateWithLifecycle()
+            val dynamicColor by container.prefs.dynamicColor.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val appDark = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -33,7 +35,7 @@ class MainActivity : ComponentActivity() {
             // "what's new" announcement) are coordinated inside AppRoot, so
             // only one dialog is ever shown at a time. The activity only keeps
             // the theme / Surface shell.
-            EhGalleryTheme(darkTheme = appDark) {
+            EhGalleryTheme(darkTheme = appDark, dynamicColor = dynamicColor) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -42,5 +44,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // 1.2.2: MIUI/HyperOS long-screenshot compatibility (no-op on other ROMs).
+        installLongScreenshotProxy()
     }
 }

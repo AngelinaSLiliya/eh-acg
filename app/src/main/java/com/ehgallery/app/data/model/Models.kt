@@ -246,6 +246,21 @@ data class FavoriteState(
 data class GalleryPageRef(
     val index: Int,
     val token: String,
+    /**
+     * 1.2.2: preview thumbnail URL parsed from the gallery detail page's
+     * `#gdt` block (inline background url or img src). Empty when the page
+     * HTML did not expose one (older cached details, offline entries).
+     */
+    val thumbUrl: String = "",
+    /**
+     * 1.2.2: preview thumbnails may be slices of a sprite sheet (the detail
+     * page's `#gdt` uses `background:url(...) -Xpx Ypx`). These CSS-pixel
+     * values describe the slice; 0 means a standalone image / unknown.
+     */
+    val thumbWidth: Int = 0,
+    val thumbHeight: Int = 0,
+    val thumbOffsetX: Int = 0,
+    val thumbOffsetY: Int = 0,
 )
 
 @Serializable

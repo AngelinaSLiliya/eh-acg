@@ -32,8 +32,26 @@ class AppPreferences(context: Context) {
     private val _themeMode = MutableStateFlow(readThemeMode())
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _dynamicColor = MutableStateFlow(prefs.getBoolean(KEY_DYNAMIC_COLOR, false))
+
+    /**
+     * 1.2.2: Material You (Monet) dynamic color from the system wallpaper.
+     * Manually opt-in, default false (off); only effective on Android 12+.
+     */
+    val dynamicColor: StateFlow<Boolean> = _dynamicColor.asStateFlow()
+
     private val _readerSettings = MutableStateFlow(readReaderSettings())
     val readerSettings: StateFlow<ReaderSettings> = _readerSettings.asStateFlow()
+
+    private val _readerModePrompted = MutableStateFlow(prefs.getBoolean(KEY_READER_MODE_PROMPTED, false))
+
+    /** 1.2.2: whether the first-run "choose reading mode" prompt was already shown. */
+    val readerModePrompted: StateFlow<Boolean> = _readerModePrompted.asStateFlow()
+
+    private val _detailCopyHintShown = MutableStateFlow(prefs.getBoolean(KEY_DETAIL_COPY_HINT_SHOWN, false))
+
+    /** 1.2.2: whether the one-time "copy title" hint on the detail top bar was shown. */
+    val detailCopyHintShown: StateFlow<Boolean> = _detailCopyHintShown.asStateFlow()
 
     private val _searchHistory = MutableStateFlow(readSearchHistory())
     val searchHistory: StateFlow<List<SearchHistoryEntry>> = _searchHistory.asStateFlow()
@@ -97,6 +115,21 @@ class AppPreferences(context: Context) {
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _themeMode.value = mode
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
+        _dynamicColor.value = enabled
+    }
+
+    fun setReaderModePrompted(prompted: Boolean) {
+        prefs.edit().putBoolean(KEY_READER_MODE_PROMPTED, prompted).apply()
+        _readerModePrompted.value = prompted
+    }
+
+    fun setDetailCopyHintShown(shown: Boolean) {
+        prefs.edit().putBoolean(KEY_DETAIL_COPY_HINT_SHOWN, shown).apply()
+        _detailCopyHintShown.value = shown
     }
 
     fun setReaderSettings(settings: ReaderSettings) {
@@ -285,7 +318,10 @@ class AppPreferences(context: Context) {
     private companion object {
         const val PREFS_NAME = "eh_gallery_prefs"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_READER_SETTINGS = "reader_settings"
+        const val KEY_READER_MODE_PROMPTED = "reader_mode_prompted"
+        const val KEY_DETAIL_COPY_HINT_SHOWN = "detail_copy_hint_shown"
         const val KEY_SEARCH_HISTORY = "search_history"
         const val KEY_READING_HISTORY = "reading_history"
         const val KEY_DISPLAY_NAME = "display_name"

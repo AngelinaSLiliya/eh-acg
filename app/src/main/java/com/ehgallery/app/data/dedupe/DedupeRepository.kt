@@ -69,13 +69,16 @@ class DedupeRepository(
 
     init {
         // Groups persisted by an older rule set (e.g. 1.2.0 before the
-        // additional-information fix) must not survive an upgrade: drop the
-        // automatic groups once and rebuild them from the cached metadata and
-        // cover hashes in the background. Manual groups/overrides, settings,
-        // blocked groups and the pause state are preserved by the store.
+        // additional-information fix) must not survive an upgrade, so rebuild
+        // them from the cached metadata and cover hashes in the background.
+        // Do NOT clear the old auto groups or stamp the new version up front:
+        // if the process dies before recompute finishes, the store must still
+        // report the old version so the next launch retries (rather than
+        // leaving the user with permanently missing automatic groups). The
+        // atomic store write in [recomputeGroups] switches groups + version
+        // together; manual groups/overrides, settings, blocked groups and the
+        // pause state are preserved by the store.
         if (store.snapshot().groupingVersion < DEDUPE_GROUPING_VERSION) {
-            store.applyAutoGroups(emptyList())
-            _snapshot.value = store.snapshot()
             scope.launch(Dispatchers.IO) { recomputeGroups() }
         }
     }
@@ -165,7 +168,16 @@ class DedupeRepository(
         synchronized(groupLock) {
             val snap = store.snapshot()
             if (snap.metas.isEmpty()) {
-                _snapshot.value = snap
+                // No cached metadata to rebuild from: clear stale auto groups
+                // and stamp the current version atomically. Manual groups are
+                // kept by applyAutoGroups; without this the upgrade recompute
+                // would retry on every launch.
+                if (snap.groupingVersion < DEDUPE_GROUPING_VERSION) {
+                    store.applyAutoGroups(emptyList())
+                    _snapshot.value = store.snapshot()
+                } else {
+                    _snapshot.value = snap
+                }
                 return
             }
             val metas = snap.metas.values.toList()

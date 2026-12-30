@@ -1,0 +1,38 @@
+name: 功能建议
+description: 提出新功能或体验改进建议
+title: "[建议] "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢建议！请先搜索已有 Issue，避免重复；描述时请尽量说明「使用场景」和「期望效果」，而不是只给实现方式。
+
+        **隐私提醒**：不要附带账号密码、Cookie、登录态或带 token 的图库链接。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景 / 遇到的问题
+      description: 在什么情况下觉得不方便？现在的做法是什么？
+      placeholder: "例如：在详情页看长画廊时，希望…"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望效果
+      description: 希望应用如何表现或交互？
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的替代方案 / 补充（可选）
+      description: 是否有其他做法，或参考的其他应用？
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本（可选）
+      description: 在「设置 → 关于与免责声明」查看，例如 1.2.2 (15)
+      placeholder: "1.2.2 (15)"

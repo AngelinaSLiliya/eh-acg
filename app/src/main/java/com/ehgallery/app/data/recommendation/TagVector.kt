@@ -33,41 +33,17 @@ object TagPriors {
 
     /** High-specificity namespaces: never treated as generic. */
     val HIGH_SPECIFICITY_NAMESPACES: Set<String> = setOf(
-        "artist", "parody", "character", "group", "cosplayer",
-    )
-
-    private const val DEFAULT_NAMESPACE_WEIGHT = 0.35
-
-    /**
-     * Static namespace prior. Mirrors the 1.1 specificity ordering (artist /
-     * parody > character > group / cosplayer > female / male / mixed / location
-     * / other) so behavior is familiar, but it is applied as a prior instead of
-     * being the whole scoring model.
-     */
-    private val NAMESPACE_WEIGHTS: Map<String, Double> = mapOf(
-        "artist" to 1.0,
-        "parody" to 1.0,
-        "character" to 0.9,
-        "group" to 0.8,
-        "cosplayer" to 0.8,
-        "female" to 0.45,
-        "male" to 0.45,
-        "mixed" to 0.40,
-        "location" to 0.40,
-        "other" to 0.40,
-        "language" to 0.0,
-        "reclass" to 0.0,
-        "temp" to 0.0,
+        "artist", "parody", "character", "group", "circle", "cosplayer",
     )
 
     /**
-     * Extra prior penalty for generic tags (everything outside the
-     * high-specificity namespaces). Combined with the namespace weight this
-     * makes e.g. `female:big breasts` worth 0.45 * 0.6 = 0.27 versus 1.0 for
-     * `artist:koizumi`, so common body/attribute tags never dominate an
-     * artist/parody/character match.
+     * Legacy generic-tag penalty, kept at 1.0 for source compatibility. The
+     * content baseline is now encoded directly in
+     * [RecommendationTagWeights.NAMESPACE_WEIGHTS] (content tags are 1.0), so
+     * [staticWeight] is just the namespace weight. "Generic" still matters for
+     * filtering: generic tags are never hubs or negative-tag targets.
      */
-    const val GENERIC_TAG_FACTOR = 0.6
+    const val GENERIC_TAG_FACTOR = 1.0
 
     private val WHITESPACE = Regex("\\s+")
 
@@ -123,7 +99,7 @@ object TagPriors {
         normalizeNamespace(namespace) in HIGH_SPECIFICITY_NAMESPACES
 
     fun namespaceWeight(namespace: String): Double =
-        NAMESPACE_WEIGHTS[normalizeNamespace(namespace)] ?: DEFAULT_NAMESPACE_WEIGHT
+        RecommendationTagWeights.namespaceWeight(namespace)
 
     /** Generic = not in a high-specificity namespace. */
     fun isGenericTag(fullName: String): Boolean = !isHighSpecificity(namespaceOf(fullName))
@@ -131,9 +107,15 @@ object TagPriors {
     fun genericFactor(fullName: String): Double =
         if (isGenericTag(fullName)) GENERIC_TAG_FACTOR else 1.0
 
-    /** Static prior weight of a normalized tag: namespace weight x generic factor. */
-    fun staticWeight(fullName: String): Double =
-        namespaceWeight(namespaceOf(fullName)) * genericFactor(fullName)
+    /**
+     * Static prior weight of a normalized tag. Ignored namespaces and the AI
+     * tag have weight 0; everything else is the namespace weight from
+     * [RecommendationTagWeights] (times the legacy generic factor, now 1.0).
+     */
+    fun staticWeight(fullName: String): Double {
+        if (isIgnoredTag(fullName) || isAiTag(fullName)) return 0.0
+        return namespaceWeight(namespaceOf(fullName)) * genericFactor(fullName)
+    }
 
     /** Normalizes and de-duplicates a raw tag list, dropping ignored/AI tags. */
     fun cleanTagNames(tags: Collection<String>): List<String> {
@@ -155,7 +137,7 @@ object TagPriors {
  * idf_local(t) = ln((N + 1) / (df(t) + 1)) + 1
  * idf(t)       = 1 + blend * (idf_local(t) - 1)
  * blend        = clamp(N / 20, 0, 1)
- * weight(t)    = idf(t) * staticWeight(t)
+ * weight(t)    = idf(t) * staticWeight(t)   // staticWeight = namespace table
  * ```
  * Unseen tags use `df = 1` (smoothed) so they are not over-estimated. With
  * N < 20 the model smoothly falls back toward the static prior; with N >= 20 it
@@ -311,7 +293,7 @@ object TagSimilarity {
 /** A candidate hub tag and the evidence behind its selection. */
 data class HubTag(
     val fullName: String,
-    /** `sum over seeds of P(hub | seed) * idf(hub) * genericFactor(hub)`. */
+    /** `sum over seeds of P(hub | seed) * idf(hub) * staticWeight(hub)`. */
     val score: Double,
     /** Total co-occurrence count with the seeds. */
     val cooccurrence: Int,
@@ -323,8 +305,9 @@ data class HubTag(
  * Local tag co-occurrence model built from the same corpus as the IDF model.
  *
  * Hub selection starts from the profile's seed tags and picks tags that
- * co-occur with them often (`P(hub | seed)`), are rare enough (IDF) and are not
- * generic. Hubs can be used in two ways:
+ * co-occur with them often (`P(hub | seed)`), are rare enough (IDF), are not
+ * generic and carry the namespace prior from [RecommendationTagWeights]
+ * (work/series hubs rank above creator hubs). Hubs can be used in two ways:
  * 1. as extra search seeds in the repository (budgeted, <= 2), and
  * 2. as a local feature: candidates carrying a hub tag get a small score bonus
  *    and the hub appears in `matchedTags` (0 extra requests).
@@ -379,7 +362,7 @@ class CooccurrenceModel private constructor(
                 if (TagPriors.isGenericTag(hub)) continue
                 if ((support[hub] ?: 0) < MIN_HUB_SUPPORT) continue
                 val probability = count.toDouble() / seedSupport.toDouble()
-                val contribution = probability * idf(hub) * TagPriors.genericFactor(hub)
+                val contribution = probability * idf(hub) * TagPriors.staticWeight(hub)
                 scores[hub] = (scores[hub] ?: 0.0) + contribution
                 evidence[hub] = (evidence[hub] ?: 0) + count
             }
