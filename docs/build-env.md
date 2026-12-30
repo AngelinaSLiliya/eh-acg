@@ -561,7 +561,7 @@ APK 核对：
   - APK（asset id `974350531`，14,655,591 字节，digest `sha256:d7d095ca5df5fa9d622b9566cfc1d8abccc16cade84be04103f9b20d966eb370`）与 `SHA256SUMS.txt`（asset id `974351751`，91 字节，digest `sha256:23d73324e0b722bae0ff707bd558a8c73da1b3913e6a83a612f67ec17d353cd9`）未变、未重新上传，无需重建 APK。
 - 在线复核：`releases/latest` 仍为 `v1.3.0`；公开下载 `update.json` 为 602 字节、SHA-256 与 GitHub digest 一致，JSON 的 `versionName=1.3.0`、`versionCode=16`、`tag=v1.3.0`、APK sha256/size 正确；Release 正文已无 3 条调试修复表述。资产仍只有 APK、`update.json`、`SHA256SUMS.txt`，无 debug 包。
 
-## 53. **1.3.0 撤回后修订：设置合并为「关于与其他」与最终构建（2026-12-31，待重新发布）**
+## 53. **1.3.0 撤回后修订：设置合并为「关于与其他」与最终构建（2026-12-31，已重新发布）**
 
 - 背景与授权：首次发布（§51）后用户紧急撤回并继续修改；用户确认最终以当前 1.3.0 为准，完成校验后重新发布 git。核对远端：`origin/main=30e2198e1d8320c10809b657e109bb030df157d0`，tag `v1.3.0` 仍指向 `666c13bc8c7ffdf28ab421252e9c70651b084029`，匿名 `releases/latest=v1.2.2`，旧 Release（ID `504577432`）为 draft。
 - 本轮源码修订（相对 `30e2198`）：
@@ -579,3 +579,16 @@ APK 核对：
   - `release/SHA256SUMS.txt` = `dist/SHA256SUMS.txt`：91 字节，SHA-256 `b9caadb57e3f6413606ab4e619e05d97f686a7db44ff2862b0dcc26d078f016f`。
   - 发布正文：`docs/release-notes-1.3.0.md`，3,285 字符 / 7,811 字节，SHA-256 `8a313579841d6be745c84d481f8eff0e8e40f2885887743e609c07f27512f3b4`。
 - 旧撤回版制品已备份到 `.analysis/old-dist/before-1.3.0-rerelease-20261231/`（旧 release SHA-256 `d7d095ca…b370`、旧 debug `C08D1DD3…B4C9`、旧 update.json 602 字节）。最终 commit/tag 与 GitHub Release 重发结果见 §54。
+
+## 54. **1.3.0 重新发布（2026-12-31，v1.3.0 已重新推送并发布；`releases/latest` 已恢复 v1.3.0）**
+
+- 最终发布提交：`084a36e8c628bc16c06f47f552fae148741f81d6`（`Release 1.3.0: merge about, updates and feedback into 关于与其他`）。`main` 已快进推送（`30e2198..084a36e`）；轻量 tag `v1.3.0` 已从首次发布提交 `666c13b` 强制移动到 `084a36e` 并推送（`666c13b...084a36e (forced update)`）。本记录提交在 tag 之后另行推送到 `main`，tag 保持指向 `084a36e`。
+- GitHub Release 重发流程：先核对匿名 `releases/tags/v1.3.0` 为 404；删除已撤回的旧 draft（ID `504577432`，204）；新建 draft（ID `504613023`）上传全部资产并逐一校验后 PATCH 发布。未复用旧资产，旧 draft 及其旧资产已清理。
+- 当前公开 Release：`v1.3.0` / `EH Acg v1.3.0`，Release ID `504613023`，**非草稿 / 非预发布**；页面 https://github.com/AngelinaSLiliya/eh-acg/releases/tag/v1.3.0 。`created_at=2026-12-30T22:48:44Z`、`published_at=2026-12-30T22:51:18Z`（北京时间 2026-12-31 06:51:18）。`target_commitish` 与回读 tag ref 均为 `084a36e8c628bc16c06f47f552fae148741f81d6`。
+- Release 正文取自最终 `docs/release-notes-1.3.0.md`：3,285 字符 / 7,811 字节，SHA-256 `8a313579841d6be745c84d481f8eff0e8e40f2885887743e609c07f27512f3b4`；匿名 API 回读正文与本地逐字节一致，包含「关于与其他」合并说明，且不含被删除的调试阶段 bug 修复条目。
+- 公开资产（匿名 API + `browser_download_url` 实际下载核对；远端 digest/字节数与本地/下载内容一致；仍只有这三个，无 debug 包）：
+  - `EH-Acg-1.3.0-release.apk` — asset id `974528001`，14,655,591 字节；digest `sha256:3070622e27286e72a0ea0756a981509b61c974bc5017bc24fb33cef38933f828`；包名 `com.ehgallery.app`、versionCode 16 / versionName 1.3.0、正式签名 `cf346f26…f847be`。
+  - `update.json` — asset id `974528712`，728 字节；digest `sha256:6cee14f55d8d189273e4c0908852fd765609a75019116478c7fbd8cb36b772ed`；`versionName=1.3.0`、`versionCode=16`、`tag=v1.3.0`、`apkAsset=EH-Acg-1.3.0-release.apk`、APK sha256/size 正确；notes 178 字符，包含四个旧入口合并到「关于与其他」。
+  - `SHA256SUMS.txt` — asset id `974528786`，91 字节；digest `sha256:b9caadb57e3f6413606ab4e619e05d97f686a7db44ff2862b0dcc26d078f016f`；内容为 `3070622E27286E72A0EA0756A981509B61C974BC5017BC24FB33CEF38933F828  EH-Acg-1.3.0-release.apk`。
+- 在线复核（`.analysis/verify_release_130.py` 日志 `eh-1.3.0-rerelease-verify-github.log`、结果 `release-1.3.0-rerelease-github.json`）：匿名 `GET /releases/tags/v1.3.0` → 200（首次发布后数秒内曾短暂 404，重试后正常）；`GET /releases/latest` → `v1.3.0` / ID `504613023`；所有已发布 Release 中 `v1.3.0` 仅一条已发布且无 draft；三个公开下载均为 200 并通过 SHA-256/字节比对。发布前本地单测、构建、lint 结果见 §53。
+- 说明：本轮已完成 GitHub 发布与回读验证；未在真机重新安装最终撤回修订后的 release 包（手机侧 1.3.0 debug 验证停留在更早构建）。如需真机复测，安装本 Release 的 release APK 可覆盖 1.2.2（同签名），不会清除正式版数据。
