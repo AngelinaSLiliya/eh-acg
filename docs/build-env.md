@@ -456,3 +456,22 @@ APK 核对：
 - 文档同步：README 新增「反馈与建议」章节与设置条目；`UpdateHistory` 1.2.2 新增反馈渠道条；`WhatsNewDialog` 新增「GitHub Issues 反馈」；`1.2.2-local-test-checklist.md` 新增第 8 节；release-notes 同步。
 - **完整构建（build8）**：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL；测试 **295 项 = 290 通过 + 5 跳过，0 失败**；lint **0 Error / 32 Warning**；release 14,557,283 字节 SHA-256 `75E281184637058276A6E9A76B2501466A99095B53309E99F0BE02D94E75D322`；debug 22,270,802 字节 SHA-256 `967EC460554F8ECB7BF9ADFF2E988139677E849F8D6736E9C45D501500D95928`；release versionCode 15 / versionName 1.2.2，正式签名 `cf346f26…f847be`；`dist/EH Acg-1.2.2-release.apk`、`dist/EH Acg-1.2.2-debug.apk` 已更新。
 - 未真机验证：设置 → 反馈与建议页面视觉与滚动、两个模板在真实浏览器/GitHub 账号下的打开与字段显示、复制诊断信息 Toast/剪贴板、无浏览器时 Toast 兜底。YAML 模板已通过本地解析校验。
+
+
+---
+
+## 48. **1.2.2 正式发布（2026-12-30，v1.2.2，已推送 GitHub 并创建 Release）**
+
+- 发布提交：`119031703aff4aeb1056b51f5c204155ba0bf81e`（Release 1.2.2: detail page redesign, reader thumbnails/mode chooser, recommendation weights, dedupe fixes, feedback via GitHub Issues）；标签 `v1.2.2` 已推送到 `origin`（此前 §42–§47 中“仍未推送”均为历史构建记录，以本节为准）。
+- GitHub Release：`v1.2.2` / `EH Acg v1.2.2`，非草稿/非预发布，页面 https://github.com/AngelinaSLiliya/eh-acg/releases/tag/v1.2.2 ；API `releases/latest` 已返回 `v1.2.2`。
+- Release 资产（已通过 API 上传并在线核对）：
+  - `EH-Acg-1.2.2-release.apk` — 14,557,283 字节，GitHub digest `sha256:75e281184637058276a6e9a76b2501466a99095b53309e99f0be02d94e75d322`，与本地 APK 一致；正式签名 `cf346f26…f847be`。
+  - `update.json` — 613 字节，digest `sha256:2d42cafff2520142b817100a1541c379df7a85d602ed5cc2fb755757b82172e7`；`versionName=1.2.2`、`versionCode=15`、`tag=v1.2.2`、`apkAsset=EH-Acg-1.2.2-release.apk`、`sha256`/`size` 与 APK 一致。
+  - `SHA256SUMS.txt` — 91 字节，digest `sha256:0304d98aff881980f80b7c22ab13e72e104d67d5071fc181b6fe7ab01966e66f`。
+- 本地 `release/` 与 `dist/` 的 `update.json` / `SHA256SUMS.txt` 已同步为 1.2.2；`release/EH-Acg-1.2.2-release.apk` 为发布用副本（gitignore，不提交）。`dist/` 保留 1.2.1 旧包与当前 1.2.2 包及宣传素材。
+- 反馈渠道模板已随提交推送：`https://raw.githubusercontent.com/AngelinaSLiliya/eh-acg/main/.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}` 在线可读（`blank_issues_enabled: false`）；现在从应用内「设置 → 反馈与建议」点 Bug / 功能建议会直接打开对应 Issue 表单。
+- 文档状态：`release-notes-1.2.2.md` 已改为正式发布版并用作 Release 正文；README 已改为 v1.2.2 已发布；`1.2.2-local-test-checklist.md` 标为已发布验收记录。
+- 发布前构建与验证沿用 §47（build8）：测试 295 项 = 290 通过 + 5 跳过、0 失败；lint 0 Error / 32 Warning；release APK 14,557,283 字节（build8 已在本地验收，无代码变更后再发布）。
+- 发布前清理：`app/build/`、`.gradle/`、`build/`、`.kotlin/` 与重复的 `release/EH-Acg-1.2.1-release.apk` 已删除（释放约 456 MB）；源码、dist 当前/旧 APK、文档、签名材料与 `.analysis` 未动。
+- 发布后在线验证：`releases/latest` = `v1.2.2`；`update.json` 下载可解析且版本/哈希正确；APK 下载 URL HEAD 200 且 Content-Length = 14,557,283；GitHub Issue 模板在线可读。
+- 未真机验证（留给后续真机复测）：应用内更新器实际下载安装 1.2.2、桌面图标/首启公告、各页面交互、反馈页跳转登录后的表单显示、小米长截图。发布后若发现需要修复，按下一版本（1.2.3）处理。
