@@ -46,6 +46,13 @@ class SettingsViewModel(
     val readerSettings: StateFlow<ReaderSettings> = prefs.readerSettings
     val recommendSettings: StateFlow<RecommendationSettings> = prefs.recommendSettings
     val searchChineseOnlyByDefault: StateFlow<Boolean> = prefs.searchChineseOnlyByDefault
+
+    /**
+     * 1.3.0: "刷新提醒" switch (key `recommend_refresh_prompt_enabled`, default
+     * true). When on, the second recommendation refresh within 3 minutes prompts
+     * for confirmation; when off, refreshes happen immediately.
+     */
+    val recommendRefreshPromptEnabled: StateFlow<Boolean> = prefs.recommendRefreshPromptEnabled
     val downloads: StateFlow<Map<String, GalleryDownloadState>> = repository.downloads
     val feedback: StateFlow<FeedbackSnapshot> = repository.feedback
     /** Dedupe settings / pause state (null when dedupe is unavailable). */
@@ -162,6 +169,11 @@ class SettingsViewModel(
     /** 1.2.1: searches with no explicit language default to language:chinese. */
     fun setSearchChineseOnlyByDefault(enabled: Boolean) {
         prefs.setSearchChineseOnlyByDefault(enabled)
+    }
+
+    /** 1.3.0: turns the "3 分钟内重复刷新" confirmation prompt on or off. */
+    fun setRecommendRefreshPromptEnabled(enabled: Boolean) {
+        prefs.setRecommendRefreshPromptEnabled(enabled)
     }
 
     fun logout() {

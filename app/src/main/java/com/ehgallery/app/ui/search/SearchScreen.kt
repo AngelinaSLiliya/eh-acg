@@ -1,5 +1,11 @@
 package com.ehgallery.app.ui.search
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -15,10 +21,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -26,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -37,6 +49,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -90,6 +103,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,6 +129,7 @@ import com.ehgallery.app.data.model.GalleryItem
 import com.ehgallery.app.data.model.SearchCriteria
 import com.ehgallery.app.data.model.SearchHistoryEntry
 import com.ehgallery.app.data.model.TagSuggestion
+import com.ehgallery.app.ui.components.BackToTopButton
 import com.ehgallery.app.ui.components.EmptyState
 import com.ehgallery.app.ui.components.ErrorState
 import com.ehgallery.app.ui.components.GalleryListCard
@@ -123,6 +138,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import com.ehgallery.app.ui.components.categoryAccent
 import com.ehgallery.app.ui.components.shimmer
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
@@ -196,7 +212,16 @@ fun SearchRoute(
      * the ViewModel); the back row shows "上传者主页 / 上传者 · <name>".
      */
     uploaderPage: String? = null,
+    /** 1.3.0 root Search tab: incremented when the user taps Search/Home's search button. */
+    focusRequest: Int = 0,
+    /** 1.3.0: incremented by Home search button / History "去搜索" for a fresh search (reset + bottom input). */
+    resetRequest: Int = 0,
+    /** Root Search tab reports whether the IME is visible (hides bottom bar / pauses pager). */
+    onSearchInteractingChanged: (Boolean) -> Unit = {},
+    /** Root Search tab: clearing via system Back returns to the new Home tab. */
+    onReturnHome: () -> Unit = {},
 ) {
+    val rootTab = initialCriteria == null && onBack == null && uploaderPage == null
     val vm: SearchViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
@@ -205,6 +230,7 @@ fun SearchRoute(
                     prefs = prefs,
                     initialCriteria = initialCriteria,
                     observePendingSearches = initialCriteria == null,
+                    searchOnly = rootTab,
                 )
             }
         },
@@ -222,6 +248,13 @@ fun SearchRoute(
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Only this screen's own focused field should drive its IME layout and the
+    // bottom-bar visibility. The window IME also belongs to the local-search
+    // fields on Favorites/History (and those adjacent pager pages stay composed),
+    // so bare imeVisible=true would let an off-screen Search page report
+    // "interacting" and pull the UI/bar into the wrong state.
+    val searchImeVisible = isSearchImeActive(fieldFocused, imeVisible)
     val showSuggestions = fieldFocused &&
         state.fieldText.isNotBlank() &&
         state.tagSuggestions.isNotEmpty()
@@ -233,18 +266,41 @@ fun SearchRoute(
     // Only the root Search tab has home content; tag-search pages
     // (initialCriteria != null) always show their normal search results and
     // keep their header fixed.
-    val isRoot = initialCriteria == null
+    val isRoot = rootTab
     val isTagSearchPage = initialCriteria != null || onBack != null
     val isUploaderPage = uploaderPage != null
-    val isHome = isRoot && state.criteria.isDefault
-    val isRecommendationHome = isHome && recommendation.mode == RecommendationMode.ACTIVE
-    // 1.2.2: pressing system Back on the root Search tab with an active search
-    // or filter clears the conditions and returns to the home feed instead of
-    // exiting the app. A second Back on the clean home behaves as before.
+    // 1.3.0: recommendation/default home lives on the new Home tab. The root
+    // Search tab is a pure search screen with a docked bottom input that moves
+    // to the top once a search/result state exists.
+    val isHome = false
+    val isRecommendationHome = false
+    val rootIdle = isRoot && state.criteria.isDefault
     val hasSearchState = isRoot && (!state.criteria.isDefault || state.fieldText.isNotBlank())
-    BackHandler(enabled = hasSearchState && !showFilters) {
-        focusManager.clearFocus()
-        vm.clearAllAndSearch()
+    // 1.3.0 root Search back behaviour (IME-aware so a keyboard-dismissed focus
+    // never swallows Back or keeps the bottom bar hidden):
+    //  - keyboard open → first Back only dismisses the keyboard (keeps text);
+    //  - docked idle with an unsent draft → clear the draft;
+    //  - active search/results → clear the query and return to the Home tab;
+    //  - clean idle → default system Back (exit).
+    val rootBackEnabled = if (rootIdle) {
+        imeVisible || state.fieldText.isNotBlank()
+    } else {
+        isRoot && hasSearchState && !showFilters
+    }
+    BackHandler(enabled = rootBackEnabled) {
+        when {
+            imeVisible -> focusManager.clearFocus()
+            rootIdle -> {
+                focusManager.clearFocus()
+                vm.onFieldChange("")
+                vm.resetToIdle()
+            }
+            else -> {
+                focusManager.clearFocus()
+                vm.resetToIdle()
+                onReturnHome()
+            }
+        }
     }
     // 1.2.2: team/artist header links open a dedicated-looking tag page.
     val singleTag = initialCriteria?.tags?.singleOrNull()
@@ -269,6 +325,47 @@ fun SearchRoute(
         else -> "搜索结果"
     }
     val searchFieldFocusRequester = remember { FocusRequester() }
+    val softwareKeyboardController = LocalSoftwareKeyboardController.current
+    var handledFocusRequest by rememberSaveable { mutableIntStateOf(0) }
+    var handledResetRequest by rememberSaveable { mutableIntStateOf(0) }
+    suspend fun focusRootSearchField() {
+        // FocusRequester can fail on the first frame while the bottom input is
+        // still being attached; retry a few frames and only then raise the IME.
+        var focused = false
+        for (attempt in 0 until 3) {
+            withFrameNanos { }
+            focused = runCatching { searchFieldFocusRequester.requestFocus() }.isSuccess
+            if (focused) break
+            delay(60)
+        }
+        if (focused) softwareKeyboardController?.show()
+    }
+    // 1.3.0 root Search focus/reset requests:
+    //  - a normal Search tab tap (focusRequest) only focuses the bottom input
+    //    when the page is already idle; existing results are kept and the
+    //    request is consumed so it cannot leak into a later Back-to-idle;
+    //  - Home's search button / History "去搜索" (resetRequest) resets to the
+    //    docked bottom input and then focuses it (even if results were shown).
+    LaunchedEffect(rootIdle, focusRequest, resetRequest) {
+        if (!isRoot) return@LaunchedEffect
+        if (resetRequest > handledResetRequest) {
+            handledResetRequest = resetRequest
+            val wasIdle = rootIdle
+            vm.resetToIdle()
+            if (wasIdle && focusRequest > handledFocusRequest) {
+                handledFocusRequest = focusRequest
+                focusRootSearchField()
+            }
+            return@LaunchedEffect
+        }
+        if (focusRequest > handledFocusRequest) {
+            handledFocusRequest = focusRequest
+            if (rootIdle) focusRootSearchField()
+        }
+    }
+    LaunchedEffect(searchImeVisible, isRoot) {
+        if (isRoot) onSearchInteractingChanged(searchImeVisible)
+    }
     // Actual focus state of the search TextField, updated synchronously by its
     // onFocusChanged. Compose 1.7's FocusRequester.requestFocus() returns Unit
     // (it only throws when unattached), so this is how expandHeader() detects
@@ -461,7 +558,64 @@ fun SearchRoute(
     // SearchCriteria active-filter count like the full header's filter button.
     val compactFilterBadgeCount = state.criteria.activeFilterCount
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // 1.3.0 animated mode switch: docked bottom input ↔ top search header +
+    // results. Going to results the content slides upward (bottom box → top),
+    // returning slides back down; both modes share the dialog/sheet state below.
+    AnimatedContent(
+        targetState = rootIdle,
+        transitionSpec = {
+            if (targetState) {
+                // results → docked input: content moves down
+                (slideInVertically { -it / 3 } + fadeIn()) togetherWith
+                    (slideOutVertically { it / 3 } + fadeOut())
+            } else {
+                // docked input → results: content moves up
+                (slideInVertically { it / 3 } + fadeIn()) togetherWith
+                    (slideOutVertically { -it / 3 } + fadeOut())
+            }
+        },
+        label = "rootSearchMode",
+        modifier = modifier,
+    ) { idle ->
+    if (idle) {
+        // 1.3.0 docked bottom search input (root Search tab, no active query).
+        // Suggestions/history pop UPWARD above the input; the filter sheet and
+        // clear-history dialog below are shared with the result state.
+        RootSearchIdle(
+            state = state,
+            history = history,
+            fieldFocused = fieldFocused,
+            onFieldFocusedChange = { fieldFocused = it },
+            focusRequester = searchFieldFocusRequester,
+            focusManager = focusManager,
+            onFieldChange = vm::onFieldChange,
+            onClearKeyword = {
+                vm.onFieldChange("")
+                vm.resetToIdle()
+            },
+            onSubmit = {
+                focusManager.clearFocus()
+                vm.submitKeyword()
+            },
+            onSelectSuggestion = { suggestion ->
+                focusManager.clearFocus()
+                vm.selectTagSuggestion(suggestion)
+            },
+            onSelectHistory = { entry ->
+                focusManager.clearFocus()
+                vm.selectHistory(entry)
+            },
+            onDeleteHistory = vm::deleteHistory,
+            onRequestClearHistory = { showClearHistoryConfirm = true },
+            imeVisible = searchImeVisible,
+            onOpenFilters = {
+                focusManager.clearFocus()
+                showFilters = true
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+    Box(modifier = Modifier.fillMaxSize().then(if (searchImeVisible) Modifier.imePadding() else Modifier)) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -629,6 +783,8 @@ fun SearchRoute(
                 }
             }
         }
+    }
+    }
 
         if (showFilters) {
             SearchFilterSheet(
@@ -686,6 +842,230 @@ fun SearchRoute(
                     TextButton(onClick = { showClearHistoryConfirm = false }) { Text("取消") }
                 },
             )
+        }
+    }
+}
+
+/**
+ * 1.3.0 root Search tab, docked input state.
+ *
+ * The search field (and filter button) sit at the bottom above the IME; search
+ * history / tag suggestions open UPWARD so the keyboard never hides them. On
+ * submit the screen switches to the normal top SearchHeader + results layout.
+ */
+@Composable
+private fun RootSearchIdle(
+    state: SearchUiState,
+    history: List<SearchHistoryEntry>,
+    fieldFocused: Boolean,
+    onFieldFocusedChange: (Boolean) -> Unit,
+    focusRequester: FocusRequester,
+    focusManager: androidx.compose.ui.focus.FocusManager,
+    onFieldChange: (String) -> Unit,
+    onClearKeyword: () -> Unit,
+    onSubmit: () -> Unit,
+    onSelectSuggestion: (TagSuggestion) -> Unit,
+    onSelectHistory: (SearchHistoryEntry) -> Unit,
+    onDeleteHistory: (String) -> Unit,
+    onRequestClearHistory: () -> Unit,
+    imeVisible: Boolean,
+    onOpenFilters: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val showSuggestions = fieldFocused && state.fieldText.isNotBlank() && state.tagSuggestions.isNotEmpty()
+    val showHistory = fieldFocused && state.fieldText.isBlank() && history.isNotEmpty()
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding(),
+    ) {
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "搜索 E-Hentai",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "输入关键词、标题或中文标签",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (imeVisible) {
+                        Modifier.imePadding().navigationBarsPadding()
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(top = 4.dp, bottom = 10.dp),
+        ) {
+            if (showHistory) {
+                SearchHistoryPanel(
+                    history = history,
+                    onSelect = { entry ->
+                        focusManager.clearFocus()
+                        onSelectHistory(entry)
+                    },
+                    onDelete = onDeleteHistory,
+                    onClear = onRequestClearHistory,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (showSuggestions) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    TagSuggestionList(
+                        suggestions = state.tagSuggestions,
+                        onSelect = { suggestion ->
+                            focusManager.clearFocus()
+                            onSelectSuggestion(suggestion)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            if (state.inputError != null) {
+                Text(
+                    text = state.inputError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 2.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val textFieldColors = TextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextField(
+                    value = state.fieldText,
+                    onValueChange = onFieldChange,
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { onFieldFocusedChange(it.isFocused) },
+                    placeholder = {
+                        Text(
+                            text = "搜索标题、关键词或中文标签",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                    colors = textFieldColors,
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingIcon = if (state.fieldText.isNotEmpty()) {
+                        {
+                            IconButton(onClick = {
+                                focusManager.clearFocus()
+                                onClearKeyword()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "清除关键词",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            onSubmit()
+                        },
+                    ),
+                )
+                Spacer(Modifier.width(8.dp))
+                val activeFilters = state.criteria.activeFilterCount
+                Surface(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onOpenFilters()
+                    },
+                    modifier = Modifier.size(54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (activeFilters > 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        BadgedBox(
+                            badge = {
+                                if (activeFilters > 0) {
+                                    Badge(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ) {
+                                        Text("$activeFilters")
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = if (activeFilters > 0) {
+                                    "筛选，已启用 $activeFilters 项"
+                                } else {
+                                    "筛选"
+                                },
+                                tint = if (activeFilters > 0) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1221,7 +1601,7 @@ private fun TagSuggestionList(
 }
 
 @Composable
-private fun SearchContent(
+internal fun SearchContent(
     state: SearchUiState,
     dedupe: DedupeRepository?,
     onOpenGallery: (GalleryItem) -> Unit,
@@ -1350,6 +1730,7 @@ private fun SearchResults(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -1497,6 +1878,11 @@ private fun SearchResults(
                 }
             }
         }
+    }
+    BackToTopButton(
+        listState = listState,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+    )
     }
 
     val activeGroup = dialogGroup

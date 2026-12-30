@@ -57,6 +57,7 @@ class DownloadManager(
                 token = meta.token,
                 status = if (total > 0 && count >= total) DownloadStatus.COMPLETED else DownloadStatus.PARTIAL,
                 title = meta.title,
+                category = meta.category,
                 totalPages = total,
                 downloadedPages = count,
                 bytes = store.dirSize(meta.gid, meta.token),
@@ -68,7 +69,11 @@ class DownloadManager(
     }
 
     fun state(gid: Long, token: String): GalleryDownloadState =
-        _states.value[downloadKey(gid, token)] ?: GalleryDownloadState(gid = gid, token = token)
+        _states.value[downloadKey(gid, token)] ?: GalleryDownloadState(
+            gid = gid,
+            token = token,
+            category = store.meta(gid, token)?.category,
+        )
 
     fun meta(gid: Long, token: String): DownloadMeta? = store.meta(gid, token)
 
@@ -95,6 +100,7 @@ class DownloadManager(
                 token = token,
                 status = DownloadStatus.DOWNLOADING,
                 title = existingMeta?.title?.ifBlank { title } ?: title,
+                category = existingMeta?.category,
                 totalPages = knownTotal,
                 downloadedPages = existingCount,
                 failedPages = 0,
@@ -139,6 +145,7 @@ class DownloadManager(
                 status = if (count > 0) DownloadStatus.PARTIAL else DownloadStatus.IDLE,
                 downloadedPages = count,
                 bytes = store.dirSize(gid, token),
+                category = meta?.category ?: current.category,
                 updatedAt = System.currentTimeMillis(),
             ))
         }
@@ -200,6 +207,7 @@ class DownloadManager(
                 (current ?: GalleryDownloadState(gid, token)).copy(
                     status = DownloadStatus.DOWNLOADING,
                     title = meta.title,
+                    category = meta.category,
                     totalPages = total,
                     downloadedPages = meta.pageFiles.size,
                     failedPages = 0,
@@ -243,6 +251,7 @@ class DownloadManager(
                                 (current ?: GalleryDownloadState(gid, token)).copy(
                                     status = DownloadStatus.DOWNLOADING,
                                     title = meta.title,
+                                    category = meta.category,
                                     totalPages = total,
                                     downloadedPages = meta.pageFiles.size,
                                     failedPages = failed,
@@ -269,6 +278,7 @@ class DownloadManager(
                         (current ?: GalleryDownloadState(gid, token)).copy(
                             status = DownloadStatus.DOWNLOADING,
                             title = meta.title,
+                            category = meta.category,
                             totalPages = total,
                             downloadedPages = meta.pageFiles.size,
                             failedPages = failed,
@@ -295,6 +305,7 @@ class DownloadManager(
                 current.copy(
                     status = if (complete) DownloadStatus.COMPLETED else DownloadStatus.PARTIAL,
                     title = stored.title,
+                    category = stored.category ?: current.category,
                     totalPages = total,
                     downloadedPages = done,
                     failedPages = failed,
@@ -321,6 +332,7 @@ class DownloadManager(
                     (current ?: GalleryDownloadState(gid, token)).copy(
                         status = if (done > 0) DownloadStatus.PARTIAL else DownloadStatus.IDLE,
                         title = current?.title?.ifBlank { fallbackTitle } ?: fallbackTitle,
+                        category = current?.category,
                         totalPages = maxOf(knownTotal, current?.totalPages ?: 0),
                         downloadedPages = done,
                         bytes = current?.bytes ?: 0L,
@@ -334,6 +346,7 @@ class DownloadManager(
                     (current ?: GalleryDownloadState(gid, token)).copy(
                         status = if (total > 0 && count >= total) DownloadStatus.COMPLETED else DownloadStatus.PARTIAL,
                         title = meta.title.ifBlank { fallbackTitle },
+                        category = meta.category ?: current?.category,
                         totalPages = total,
                         downloadedPages = count,
                         bytes = store.dirSize(gid, token),
@@ -366,6 +379,7 @@ class DownloadManager(
                     else -> DownloadStatus.IDLE
                 },
                 title = meta.title.ifBlank { fallbackTitle },
+                category = meta.category ?: current?.category,
                 totalPages = total,
                 downloadedPages = count,
                 bytes = store.dirSize(gid, token),

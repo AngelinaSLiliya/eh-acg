@@ -1,5 +1,6 @@
 package com.ehgallery.app.data.net
 
+import com.ehgallery.app.data.model.EhToplistType
 import com.ehgallery.app.data.model.SearchCriteria
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -42,6 +43,31 @@ object EhUrls {
                 builder.addQueryParameter("f_spt", query.pagesTo?.toString() ?: "")
             }
         }
+        return builder.build()
+    }
+
+    /**
+     * Official Popular feed (`/popular`). Guest-accessible, with no pagination.
+     * The compact layout is forced by `inline_set=dm_l` (the page's own layout
+     * selector uses the same `dm_` parameter).
+     */
+    fun popular(): HttpUrl =
+        "${HOST}popular".toHttpUrl().newBuilder()
+            .addQueryParameter("inline_set", COMPACT_LAYOUT)
+            .build()
+
+    /**
+     * Official gallery toplist page. [page] is zero-based: the first page omits
+     * `p`, matching the site's own page-1 links, and page 1 is `p=1`.
+     *
+     * Toplists are always rendered compact and have no layout selector (and
+     * their pager links carry no `inline_set`), so no layout parameter is
+     * added; the generated URL matches the site's pagination links.
+     */
+    fun toplist(type: EhToplistType, page: Int = 0): HttpUrl {
+        val builder = "${HOST}toplist.php".toHttpUrl().newBuilder()
+            .addQueryParameter("tl", type.tl.toString())
+        if (page > 0) builder.addQueryParameter("p", page.toString())
         return builder.build()
     }
 

@@ -3,12 +3,16 @@ package com.ehgallery.app.ui.gallery
 import com.ehgallery.app.data.model.GalleryDetail
 import com.ehgallery.app.data.model.GalleryItem
 import com.ehgallery.app.data.model.GalleryTag
+import com.ehgallery.app.data.model.SearchCriteria
+import com.ehgallery.app.data.net.SearchQueryBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 1.2.2 detail page "相似推荐": seed selection and top-five rating picker. */
+/** Detail page "相似推荐": seed selection, query limits and rating picker. */
 class SimilarGalleryPickerTest {
     private fun tag(full: String): GalleryTag {
         val i = full.indexOf(':')
@@ -61,6 +65,37 @@ class SimilarGalleryPickerTest {
         val detail = GalleryDetail(gid = 1, token = "t", title = "T", tags = listOf(tag("group:a"), tag("artist:b"), tag("parody:c")))
         assertEquals(listOf("group:a", "artist:b"), SimilarGalleryPicker.seeds(detail, limit = 2))
         assertTrue(SimilarGalleryPicker.seeds(GalleryDetail(gid = 1, token = "t", title = "T"), limit = 5).isEmpty())
+    }
+
+    @Test
+    fun searchSeedsNeverExceedFiveTagQueryLimitEvenWhenTenResultsAreRequested() {
+        // Regression for 1.3.0: LIMIT was raised from 5 to 10 and reused as the
+        // seed count. EH/query validation rejects more than five inclusion
+        // tags, so the search threw and the whole similar section vanished.
+        val detail = GalleryDetail(
+            gid = 1,
+            token = "t",
+            title = "T",
+            tags = listOf(
+                tag("group:a"),
+                tag("artist:b"),
+                tag("parody:c"),
+                tag("character:d"),
+                tag("female:e"),
+                tag("male:f"),
+                tag("tag:g"),
+                tag("other:h"),
+            ),
+        )
+        val querySeeds = SimilarGalleryPicker.searchSeeds(detail)
+        assertEquals(5, querySeeds.size)
+        assertNull(SearchQueryBuilder.validate(SearchCriteria(tags = querySeeds)))
+
+        // Pin the old failure mode: ten seeds are rejected by the shared
+        // query validator rather than being sent to the site.
+        val overloadedSeeds = SimilarGalleryPicker.seeds(detail, SimilarGalleryPicker.LIMIT)
+        assertEquals(8, overloadedSeeds.size)
+        assertNotNull(SearchQueryBuilder.validate(SearchCriteria(tags = overloadedSeeds)))
     }
 
     @Test

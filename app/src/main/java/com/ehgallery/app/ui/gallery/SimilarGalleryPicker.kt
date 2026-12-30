@@ -5,10 +5,11 @@ import com.ehgallery.app.data.dedupe.DedupeTitleParser
 import com.ehgallery.app.data.model.GalleryDetail
 import com.ehgallery.app.data.model.GalleryItem
 import com.ehgallery.app.data.model.GalleryTag
+import com.ehgallery.app.data.net.SearchQueryBuilder
 import java.util.Locale
 
 /**
- * 1.2.2 detail page "相似推荐": pick up to five highest-rated works similar to
+ * 1.3.0 detail page "相似推荐": keep up to ten highest-rated works similar to
  * the current gallery. Pure logic so it can be unit-tested without Android.
  *
  * Seeds are the current gallery's most identifying tags (group / artist /
@@ -17,7 +18,7 @@ import java.util.Locale
  * candidates are filtered and sorted here.
  */
 object SimilarGalleryPicker {
-    const val LIMIT = 5
+    const val LIMIT = 10
 
     /** Namespace priority for similarity seeds; `language` is never a seed. */
     private val SEED_NAMESPACE_ORDER = listOf(
@@ -48,7 +49,17 @@ object SimilarGalleryPicker {
     }
 
     /**
-     * Narrower fallback seeds when the five-tag AND search yields too few
+     * Tags used for the first inclusion (AND) search. This must stay within
+     * [SearchQueryBuilder.MAX_TAGS] (the site accepts at most five inclusion
+     * terms). [LIMIT] is the number of recommendations to display and must not
+     * be reused here: a six-to-ten-tag query fails validation, which used to
+     * make the whole section silently disappear.
+     */
+    fun searchSeeds(detail: GalleryDetail): List<String> =
+        seeds(detail, limit = SearchQueryBuilder.MAX_TAGS)
+
+    /**
+     * Narrower fallback seeds when the first tag search yields too few
      * results. Prefer the work/series and character tags (`parody` then
      * `character`) so the fallback stays "same series" instead of collapsing
      * into the same author/circle; if neither exists, fill from [seeds].

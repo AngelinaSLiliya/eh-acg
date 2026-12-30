@@ -198,7 +198,7 @@ class GalleryDetailViewModel(
     fun loadSimilar() {
         val detail = _state.value.detail ?: return
         similarJob?.cancel()
-        val seeds = SimilarGalleryPicker.seeds(detail, SimilarGalleryPicker.LIMIT)
+        val seeds = SimilarGalleryPicker.searchSeeds(detail)
         if (seeds.isEmpty()) {
             _state.update { it.copy(similar = emptyList(), similarLoading = false) }
             return
@@ -211,7 +211,7 @@ class GalleryDetailViewModel(
                     val page = repository.search(SearchCriteria(tags = tags))
                     for (item in page.items) collected.putIfAbsent(item.gid, item)
                 }
-                fetch(seeds.take(SimilarGalleryPicker.LIMIT))
+                fetch(seeds)
                 var picked = SimilarGalleryPicker.pick(
                     currentGid = gid,
                     candidates = collected.values.toList(),

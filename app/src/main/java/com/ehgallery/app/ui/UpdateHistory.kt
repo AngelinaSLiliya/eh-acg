@@ -1,23 +1,53 @@
 package com.ehgallery.app.ui
 
+import com.ehgallery.app.BuildConfig
+
 /**
- * One release in the in-app update history: only a version number and its
- * user-facing bullet points. No dates and no icons are shown.
+ * One release in the in-app update history.
+ *
+ * [notes] are the detailed, user-facing bullet points shown when the entry is
+ * expanded in 设置 → 历史版本 (no dates and no icons are shown). [summary] is a
+ * short set of lines for the first-launch "更新公告" dialog; it is only required
+ * for the current release and defaults to empty for older entries.
  */
 data class UpdateHistoryEntry(
     val version: String,
     val notes: List<String>,
+    val summary: List<String> = emptyList(),
 )
 
 /**
- * User-facing release notes shown in 设置 → 历史更新说明, newest first.
+ * User-facing release notes shown in 设置 → 历史版本, newest first.
  *
  * The current version is not stored here: the UI derives it from
  * `BuildConfig.VERSION_NAME.substringBefore("-debug")` and marks the matching
- * entry with a “当前版本” label.
+ * entry with a “当前版本” label. The same derivation is exposed through
+ * [currentVersion] / [currentEntry] so the dialog and the settings page agree.
  */
 object UpdateHistory {
     val entries: List<UpdateHistoryEntry> = listOf(
+        UpdateHistoryEntry(
+            version = "1.3.0",
+            summary = listOf(
+                "底栏新增「主页」（主页 / 搜索 / 收藏 / 历史 / 设置），支持左右滑动切换与跟手吸附动画，切换保留各页状态。",
+                "主页提供「推荐 / EH热门 / EH排行」与左上角搜索：推荐保留原算法，EH热门 / EH排行对应官方 Popular / Toplists（日 / 月 / 年 / 总榜与中文筛选）。",
+                "搜索页改版：搜索框初始在底部并自动弹出输入法，搜索后上移；返回清空回主页，标签 / 上传者页保持旧版顶部搜索。",
+                "收藏 / 历史 / 下载支持右上角本地搜索与一键回顶部（主页、搜索同样支持）；画廊卡片新增收藏心形按钮，详情相似推荐 10 条。",
+                "推荐刷新提醒默认隐藏，3 分钟内重复刷新才弹窗，可勾选“以后不再提示”，并可在 设置 → 推荐 重新开启「刷新提醒」。",
+                "更新历史改为折叠列表，更新公告只显示当前版本概括，详细更新见 设置 → 历史版本；关于与更新页只显示版本，点开可看详情。",
+            ),
+            notes = listOf(
+                "底栏新增「主页」：底部导航顺序改为 主页 / 搜索 / 收藏 / 历史 / 设置；原“历史与下载”在底栏简写为“历史”，页内标题仍为“历史与下载”。底栏支持左右滑动切换，带跟手与吸附动画；切换后保留各页浏览状态，设置根页同样支持左右滑动。",
+                "主页改版：左上角新增搜索按钮；原搜索框位置改为「推荐 / EH热门 / EH排行」三个按钮，仅点击切换。推荐保留原有本地个性化算法；EH热门对应官方 Popular；EH排行对应官方 Toplists，支持日 / 月 / 年 / 总榜切换与中文筛选开关。",
+                "搜索页改版：搜索框初始位于底部并自动弹出输入法，搜索联想与历史向上弹出；开始搜索后搜索框平移到顶部，保留下滑折叠行为。主页搜索后进入搜索页，返回时清空搜索条件并回到主页；标签搜索页与上传者页保持原有顶部搜索。",
+                "收藏、历史、下载页右上角新增搜索按钮，点击后才显示搜索框，仅按标题与分类进行本地搜索；新增一键回顶部按钮，主页、搜索、收藏、历史、下载五个页面均可快速回到顶部。",
+                "详情页相似推荐调整为 10 条。",
+                "推荐刷新提醒：默认不再常驻显示刷新警告卡片；第一次点击刷新直接执行，3 分钟内第二次点击刷新会弹窗提醒，可在弹窗中勾选“以后不再提示”。设置 → 推荐 新增“刷新提醒”开关（默认开启），关闭后不再弹出，可随时重新开启；推荐说明保留精简的限流提示。",
+                "画廊卡片收藏：画廊卡片右下角新增收藏心形按钮，点击可直接打开收藏面板，不再需要先进入详情页。",
+                "更新体验：更新历史改为可折叠的手风琴列表，折叠时只显示版本号（及“当前版本”标记）与展开/收起箭头；当前版本默认展开、其余默认收起，同一时间只展开一个版本。更新公告仅显示当前版本概括，并在标题区域提示“详细更新见：设置 → 历史版本”；关于与更新页只显示版本号与更新状态，点击当前版本或新版本可打开历史版本页并直接展开对应条目。",
+                "其他：修正并保持 1.2.2 的详情页、阅读器、推荐权重、去重与反馈等既有能力；如遇问题可通过 设置 → 反馈与建议 反馈。",
+            ),
+        ),
         UpdateHistoryEntry(
             version = "1.2.2",
             notes = listOf(
@@ -64,13 +94,13 @@ object UpdateHistory {
             notes = listOf(
                 "搜索页跟手收起：在搜索首页/搜索结果向下滚动时，搜索栏随手指滚动连续收起为 48dp 标题栏（“为你推荐 / 搜索 / 搜索结果”），仅主动下滑手势触发、惯性不会收起；上拉连续展开。点标题栏或搜索图标会动画展开搜索框并自动弹出键盘；推荐首页点筛选图标会在标题栏下方展开内联“高频标签筛选”面板（点标签不自动关闭）；其它页面筛选图标打开原搜索筛选。搜索页顶部品牌行与头像已移除，标签搜索页保持固定显示。",
                 "搜索结果排序与自动去重：搜索结果页右上角由“已加载 N”改为排序入口（默认顺序 / 评分从高到低 / 页数从多到少 / 页数从少到多）；站点没有全局排序参数，排序仅对已加载结果在本机生效，下滑加载更多后自动重排（菜单内显示已加载数量），切换排序回到结果顶部，不发起新请求、不改搜索条件、不持久化。自动去重：同一作品的多语种/多版本结果（标题中的 [Chinese]/[English]/【中文】、译者/数字版等标记、全半角与大小写差异，且页数相同）自动合并隐藏，保留当前排序下第一条，并在结果上方显示“已自动合并隐藏 N 条重复结果”；相同 gid 直接隐藏；页数不同、标题不同或作者前缀不同不合并；仅显示层处理，不删数据、不改分页与搜索历史，新搜索自然重置。",
-                "设置页点击进入：设置根页只保留账号卡片与设置入口列表，每项显示当前状态摘要；外观与主题、阅读、推荐、网络与连接诊断、存储、历史更新说明、关于与免责声明改为子页，顶部返回箭头或系统返回键回到根页。",
+                "设置页点击进入：设置根页只保留账号卡片与设置入口列表，每项显示当前状态摘要；外观与主题、阅读、推荐、网络与连接诊断、存储、历史版本、关于与免责声明改为子页，顶部返回箭头或系统返回键回到根页。",
                 "推荐手动设置与刷新提示：新增“推送已收藏作品”开关（默认关闭）、样本数量（10–50 部，默认 30 部）与抽选方式（近期收藏 / 收藏内随机）；修改后原推荐缓存失效并重新生成。刷新不要太快——推荐生成会读取收藏页并搜索多个标签，频繁手动刷新或重新生成可能触发站点临时封禁（temporarily banned / opening pages too fast），建议间隔数分钟以上；短时间重复刷新会先弹出确认提醒，遇到限流提示请等待后再试。",
                 "未登录推荐提示：开启推荐但未登录时，搜索首页显示“推荐功能需要账号登录才可使用”与“去登录”按钮，同时保留默认画廊流；登录后自动生成推荐。未开启推荐时的简介卡也注明需要登录。",
                 "推荐提示可关闭：未开启推荐时，搜索首页的推荐简介卡片右上角可关闭；关闭后不再显示，首页只显示默认画廊流，仍可随时到 设置 → 推荐 开启推荐。",
                 "高频标签筛选（点击即取消）：推荐头部与内联面板中的“收藏中的高频标签”可点击筛选（仅本机、不跳转搜索）；选中标签蓝色高亮，已有筛选时点任意高频标签即取消筛选并回到背景色；可与评分过滤叠加，不重新生成推荐、不改缓存、不持久化，新批次重置；标签上下间距已缩小。",
                 "收藏面板更易点按：收藏到…/管理收藏面板的收藏夹选项改为整行大卡片（≥54dp 高、行间留白、圆角与边框），点整行任意位置即可选中；选中行高亮加粗并显示勾选，头部实时显示“已选：收藏夹名”，减少点不中或点错收藏夹。",
-                "历史更新说明：设置中新增历史更新说明页，按新到旧列出 5 个条目（1.1.2、1.1、1.0.7、1.0.1 – 1.0.6 合并、1.0.0），仅版本号+要点、无图标；1.0.1–1.0.6 的重复内容已合并概括（多次图标更新合为一句等），并标出当前版本。",
+                "历史版本：设置中新增历史版本页，按新到旧列出 5 个条目（1.1.2、1.1、1.0.7、1.0.1 – 1.0.6 合并、1.0.0），仅版本号+要点、无图标；1.0.1–1.0.6 的重复内容已合并概括（多次图标更新合为一句等），并标出当前版本。",
                 "EH 账号提示、注册与用户名显示：设置 → 账号卡片、登录页与网页登录页醒目注明登录或注册的是 E-Hentai（EH）账号（不是其他网站账号）；未登录时账号卡片新增“注册 EH 账号”（系统浏览器打开站点注册页），登录页保留注册入口；已登录时在设置账号卡片与登录页显示用户名——原生登录回退显示输入的用户名，WebView 登录从页面捕获用户名，资料页读取作为增强；未获取到时可点“重新获取用户名”。",
             ),
         ),
@@ -118,4 +148,66 @@ object UpdateHistory {
             ),
         ),
     )
+
+    /**
+     * Human-readable version without the debug suffix ("1.3.0-debug" -> "1.3.0").
+     * Kept in one place so the update dialog, the settings page and tests derive
+     * the current version from `BuildConfig.VERSION_NAME` the same way.
+     */
+    fun currentVersion(versionName: String = BuildConfig.VERSION_NAME): String =
+        versionName.substringBefore("-debug")
+
+    /**
+     * Release entry for [versionName]'s version. Falls back to the newest entry
+     * when the installed version is ahead of the bundled history (for example a
+     * debug build with a newer versionName).
+     */
+    fun currentEntry(versionName: String = BuildConfig.VERSION_NAME): UpdateHistoryEntry {
+        val version = currentVersion(versionName)
+        return entries.firstOrNull { it.version == version } ?: entries.first()
+    }
+
+    /**
+     * Accordion default: expand the explicitly requested version (used when
+     * 关于与更新 opens the history page for the current or a target version) when
+     * it exists in [entries]; otherwise expand the current version when it has an
+     * entry. Returns null when nothing matches (all rows collapsed).
+     */
+    fun initialExpandedVersionFor(
+        currentVersion: String,
+        requestedVersion: String? = null,
+    ): String? {
+        requestedVersion
+            ?.takeIf { requested -> entries.any { it.version == requested } }
+            ?.let { return it }
+        return currentVersion.takeIf { current -> entries.any { it.version == current } }
+    }
+
+    /**
+     * Accordion toggle: at most one entry is expanded. Opening another version
+     * collapses the previous one; tapping the already expanded version collapses
+     * it (returns null).
+     */
+    fun toggleExpandedVersion(currentlyExpanded: String?, clickedVersion: String): String? =
+        if (currentlyExpanded == clickedVersion) null else clickedVersion
+
+    /**
+     * 1.3.0: turns a remote release's `notes` (plain text from update.json or
+     * Markdown from the GitHub Release body) into detailed bullet lines for
+     * the 历史版本 page. Used when 关于与更新 opens a version that is newer than
+     * the statically bundled history entries (e.g. an available v1.3.1).
+     */
+    fun releaseNotesLines(notes: String): List<String> {
+        val lines = notes.lines()
+            .map { raw ->
+                raw.trim()
+                    .replace(Regex("^#{1,6}\\s*"), "")
+                    .replace(Regex("^[-*•]\\s+"), "")
+                    .replace(Regex("^>\\s*"), "")
+                    .replace("**", "")
+                    .trim()
+            }
+            .filter { it.isNotEmpty() }
+        return lines.ifEmpty { listOf("该版本暂无详细更新说明，可在 GitHub Releases 查看。") }
+    }
 }

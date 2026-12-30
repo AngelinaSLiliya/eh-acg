@@ -14,6 +14,8 @@ import com.ehgallery.app.data.download.GalleryDownloadState
 import com.ehgallery.app.data.dedupe.DedupeRepository
 import com.ehgallery.app.data.model.AuthState
 import com.ehgallery.app.data.model.ConnectionDiagnostic
+import com.ehgallery.app.data.model.EhFeedPage
+import com.ehgallery.app.data.model.EhToplistType
 import com.ehgallery.app.data.model.FavoriteCategory
 import com.ehgallery.app.data.model.FavoriteEditor
 import com.ehgallery.app.data.model.FavoriteState
@@ -194,6 +196,38 @@ class EhRepository(
     private val knownFavoritesEpoch = AtomicLong(0L)
 
     /**
+     * 1.3.0: merges gids from a successfully loaded favorites page into the
+     * locally known favorited set, so gallery-card hearts show as filled for
+     * pre-existing favorites too (not only items favorited on this device).
+     *
+     * Callers capture [EhRepository.currentSessionEpoch] before loading and
+     * pass it as [expectedEpoch]; a late page from an old account is ignored
+     * (same epoch guard as [saveFavorite], and login/logout clears the set).
+     */
+    fun rememberKnownFavoritedGids(
+        gids: Collection<Long>,
+        expectedEpoch: Long = currentSessionEpoch(),
+    ) {
+        if (!auth.value.isLoggedIn) return
+        val valid = gids.asSequence().filter { it > 0L }.toSet()
+        if (valid.isEmpty()) return
+        synchronized(knownFavoritesLock) {
+            // Guard against a late favorites page from an old account. Callers
+            // pass the auth session epoch captured before the request; authEpoch
+            // (not knownFavoritesEpoch) is the right generation here: a failed
+            // login bumps authEpoch only, which must not permanently disable
+            // the sync for the next successful login.
+            if (currentSessionEpoch() != expectedEpoch) return
+            val current = _knownFavoritedGids.value
+            val updated = current + valid
+            if (updated != current) {
+                _knownFavoritedGids.value = updated
+                prefs.setKnownFavoritedGids(updated)
+            }
+        }
+    }
+
+    /**
      * A one-shot request from another screen (currently History) to run a
      * search. The Search screen consumes and clears it.
      */
@@ -241,6 +275,17 @@ class EhRepository(
     suspend fun search(criteria: SearchCriteria): SearchPage = api.search(criteria)
 
     suspend fun searchNext(nextUrl: String): SearchPage = api.searchNext(nextUrl)
+
+    /**
+     * 1.3.0 official home feeds. Both endpoints are guest-accessible and are
+     * simple pass-throughs to [EhApi]; no local cache is written (the new home
+     * screen owns its own state), and no login or session switch is required.
+     */
+    suspend fun popularGalleries(): EhFeedPage = api.popular()
+
+    /** One zero-based page of the official gallery toplist [type]. */
+    suspend fun toplistGalleries(type: EhToplistType, page: Int = 0): EhFeedPage =
+        api.toplist(type, page)
 
     /** Suggests tags matching a Chinese translation or English tag name. */
     suspend fun tagSuggestions(query: String): List<TagSuggestion> = tagTranslationStore.suggest(query)

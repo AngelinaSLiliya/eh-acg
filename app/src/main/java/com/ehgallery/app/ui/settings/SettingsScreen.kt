@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -138,6 +140,7 @@ import com.ehgallery.app.data.update.UpdateCheckResult
 import com.ehgallery.app.data.update.UpdateManager
 import com.ehgallery.app.data.update.UpdateRelease
 import com.ehgallery.app.data.update.UpdateState
+import com.ehgallery.app.ui.UpdateHistoryEntry
 
 /**
  * Top-level settings destination. The root shows the inline account card and a
@@ -155,6 +158,10 @@ fun SettingsRoute(
     updateManager: UpdateManager,
     initialNetworkDiagnostic: NetworkDiagnostic? = null,
     onDiagnosticConsumed: () -> Unit = {},
+    /** 1.3.0 pager shell: bumped when the user taps the Settings tab or swipes into it. */
+    resetToRootRequest: Int = 0,
+    /** 1.3.0 pager shell: true while a settings sub-page is open (disables page swipe). */
+    onSubpageChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val vm: SettingsViewModel = viewModel(
@@ -168,6 +175,7 @@ fun SettingsRoute(
     val readerSettings by vm.readerSettings.collectAsStateWithLifecycle()
     val recommendSettings by vm.recommendSettings.collectAsStateWithLifecycle()
     val searchChineseOnlyByDefault by vm.searchChineseOnlyByDefault.collectAsStateWithLifecycle()
+    val recommendRefreshPromptEnabled by vm.recommendRefreshPromptEnabled.collectAsStateWithLifecycle()
     val diagnostics by vm.diagnostics.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val refreshingProfile by vm.refreshingProfile.collectAsStateWithLifecycle()
@@ -182,10 +190,39 @@ fun SettingsRoute(
     // Root vs. in-place sub-page. Stored as the enum name (String) so it
     // survives process death without relying on enum saveability.
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.ROOT.name) }
+    // 1.3.0: version requested from 关于与更新 when opening 历史版本; null means
+    // "no explicit target" and the current version is expanded by default.
+    var updateHistoryTarget by rememberSaveable { mutableStateOf<String?>(null) }
     val page = SettingsPage.entries.firstOrNull { it.name == pageName } ?: SettingsPage.ROOT
-    val openRoot: () -> Unit = { pageName = SettingsPage.ROOT.name }
-    val openPage: (SettingsPage) -> Unit = { pageName = it.name }
+    val openRoot: () -> Unit = {
+        pageName = SettingsPage.ROOT.name
+        updateHistoryTarget = null
+    }
+    val openPage: (SettingsPage) -> Unit = {
+        updateHistoryTarget = null
+        pageName = it.name
+    }
+    val openVersionHistory: (String) -> Unit = { version ->
+        updateHistoryTarget = version
+        pageName = SettingsPage.UPDATE_HISTORY.name
+    }
     BackHandler(enabled = page != SettingsPage.ROOT, onBack = openRoot)
+
+    // 1.3.0: bottom-tab tap / swipe into Settings lands on the root page.
+    // Skip while a startup network diagnostic is being handed in (that effect
+    // below must be allowed to open the network page).
+    LaunchedEffect(resetToRootRequest) {
+        if (resetToRootRequest > 0 && initialNetworkDiagnostic == null) {
+            pageName = SettingsPage.ROOT.name
+            updateHistoryTarget = null
+        }
+    }
+    // Tell the pager shell whether horizontal tab swipes are allowed (disabled
+    // on settings sub-pages).
+    LaunchedEffect(page) { onSubpageChanged(page != SettingsPage.ROOT) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onSubpageChanged(false) }
+    }
 
     // 1.2.0: a network problem found at startup is handed over here. Show the
     // result directly on the network page WITHOUT running the probe again.
@@ -218,6 +255,33 @@ fun SettingsRoute(
     val downloadBytes = downloads.values.sumOf { it.bytes }
     val downloadingCount = downloads.values.count { it.isActive }
     val currentVersion = BuildConfig.VERSION_NAME.substringBefore("-debug")
+    // 1.3.0: when 关于与更新 opens a version newer than the statically bundled
+    // history (a release discovered from GitHub), synthesize its detailed entry
+    // from the release notes so the 历史版本 page can expand it.
+    val historyReleaseEntry: UpdateHistoryEntry? = run {
+        val target = updateHistoryTarget ?: return@run null
+        val release = when (val st = updateState) {
+            is UpdateState.Available -> st.release
+            is UpdateState.Downloading -> st.release
+            is UpdateState.ReadyToInstall -> st.release
+            is UpdateState.NeedsInstallPermission -> st.release
+            is UpdateState.Installing -> st.release
+            is UpdateState.Skipped -> st.release
+            is UpdateState.Error -> st.release
+            else -> null
+        }
+        if (release != null && release.versionName == target &&
+            UpdateHistory.entries.none { it.version == target }
+        ) {
+            UpdateHistoryEntry(
+                version = target,
+                notes = UpdateHistory.releaseNotesLines(release.notes),
+                summary = emptyList(),
+            )
+        } else {
+            null
+        }
+    }
 
     Box(
         modifier = modifier
@@ -247,60 +311,76 @@ fun SettingsRoute(
             // `key(page)` gives every sub-page a fresh LazyColumn (fresh scroll
             // position) and drops the previous page's saveable UI state.
             key(page) {
-                SettingsSubPage(title = page.title, onBack = openRoot) {
-                    when (page) {
-                        SettingsPage.APPEARANCE -> AppearanceSection(
-                            themeMode = themeMode,
-                            onSelect = vm::setThemeMode,
-                            dynamicColor = dynamicColor,
-                            onDynamicColorChange = vm::setDynamicColor,
-                        )
-                        SettingsPage.READING -> ReadingSection(
-                            settings = readerSettings,
-                            onUpdate = vm::updateReaderSettings,
-                            onRequestModeDialog = { showReaderModeDialog = true },
-                        )
-                        SettingsPage.RECOMMEND -> RecommendationSection(
-                            settings = recommendSettings,
-                            feedback = feedback,
-                            loggedIn = auth.isLoggedIn,
-                            onEnabledChange = vm::setRecommendEnabled,
-                            onChineseOnlyChange = vm::setRecommendChineseOnly,
-                            onAllowAiChange = vm::setRecommendAllowAi,
-                            onIncludeFavoritedChange = vm::setRecommendIncludeFavorited,
-                            onImportMyTags = vm::importMyTags,
-                            onSetTagPreference = vm::setTagPreference,
-                            onRemoveTagPreference = vm::removeTagPreference,
-                            dedupeSnapshot = dedupeSnapshot,
-                            onDedupeEnabledChange = vm::setDedupeEnabled,
-                            onDedupeFilterReadChange = vm::setDedupeFilterReadGroups,
-                            onUnblockAllDedupe = vm::unblockAllDedupeGroups,
-                            onClearDedupePause = vm::clearDedupePause,
-                        )
-                        SettingsPage.SEARCH -> SearchSection(
-                            chineseOnlyByDefault = searchChineseOnlyByDefault,
-                            onChineseOnlyByDefaultChange = vm::setSearchChineseOnlyByDefault,
-                        )
-                        SettingsPage.NETWORK -> NetworkSection(
-                            diagnostics = diagnostics,
-                            onDiagnose = vm::diagnose,
-                        )
-                        SettingsPage.STORAGE -> StorageSection(
-                            downloadCount = downloadCount,
-                            downloadBytes = downloadBytes,
-                            downloadingCount = downloadingCount,
-                            onClearCache = vm::clearImageCache,
-                            onClearDownloads = { showClearDownloadsDialog = true },
-                        )
-                        SettingsPage.UPDATE_HISTORY -> UpdateHistoryContent(currentVersion = currentVersion)
-                        SettingsPage.UPDATE -> UpdateSection(
-                            updateManager = updateManager,
-                            state = updateState,
+                if (page == SettingsPage.UPDATE_HISTORY) {
+                    // 1.3.0: a dedicated LazyColumn so the accordion can scroll to
+                    // the version requested from 关于与更新.
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        SettingsHeader(title = page.title, onBack = openRoot)
+                        UpdateHistoryContent(
                             currentVersion = currentVersion,
+                            initialExpandedVersion = updateHistoryTarget,
+                            extraEntry = historyReleaseEntry,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
                         )
-                        SettingsPage.ABOUT -> AboutSection()
-                        SettingsPage.FEEDBACK -> FeedbackSection(diagnostics = diagnostics.result)
-                        SettingsPage.ROOT -> Unit
+                    }
+                } else {
+                    SettingsSubPage(title = page.title, onBack = openRoot) {
+                        when (page) {
+                            SettingsPage.APPEARANCE -> AppearanceSection(
+                                themeMode = themeMode,
+                                onSelect = vm::setThemeMode,
+                                dynamicColor = dynamicColor,
+                                onDynamicColorChange = vm::setDynamicColor,
+                            )
+                            SettingsPage.READING -> ReadingSection(
+                                settings = readerSettings,
+                                onUpdate = vm::updateReaderSettings,
+                                onRequestModeDialog = { showReaderModeDialog = true },
+                            )
+                            SettingsPage.RECOMMEND -> RecommendationSection(
+                                settings = recommendSettings,
+                                feedback = feedback,
+                                loggedIn = auth.isLoggedIn,
+                                refreshPromptEnabled = recommendRefreshPromptEnabled,
+                                onEnabledChange = vm::setRecommendEnabled,
+                                onChineseOnlyChange = vm::setRecommendChineseOnly,
+                                onAllowAiChange = vm::setRecommendAllowAi,
+                                onIncludeFavoritedChange = vm::setRecommendIncludeFavorited,
+                                onRefreshPromptChange = vm::setRecommendRefreshPromptEnabled,
+                                onImportMyTags = vm::importMyTags,
+                                onSetTagPreference = vm::setTagPreference,
+                                onRemoveTagPreference = vm::removeTagPreference,
+                                dedupeSnapshot = dedupeSnapshot,
+                                onDedupeEnabledChange = vm::setDedupeEnabled,
+                                onDedupeFilterReadChange = vm::setDedupeFilterReadGroups,
+                                onUnblockAllDedupe = vm::unblockAllDedupeGroups,
+                                onClearDedupePause = vm::clearDedupePause,
+                            )
+                            SettingsPage.SEARCH -> SearchSection(
+                                chineseOnlyByDefault = searchChineseOnlyByDefault,
+                                onChineseOnlyByDefaultChange = vm::setSearchChineseOnlyByDefault,
+                            )
+                            SettingsPage.NETWORK -> NetworkSection(
+                                diagnostics = diagnostics,
+                                onDiagnose = vm::diagnose,
+                            )
+                            SettingsPage.STORAGE -> StorageSection(
+                                downloadCount = downloadCount,
+                                downloadBytes = downloadBytes,
+                                downloadingCount = downloadingCount,
+                                onClearCache = vm::clearImageCache,
+                                onClearDownloads = { showClearDownloadsDialog = true },
+                            )
+                            SettingsPage.UPDATE -> UpdateSection(
+                                updateManager = updateManager,
+                                state = updateState,
+                                currentVersion = currentVersion,
+                                onOpenVersionHistory = openVersionHistory,
+                            )
+                            SettingsPage.ABOUT -> AboutSection()
+                            SettingsPage.FEEDBACK -> FeedbackSection(diagnostics = diagnostics.result)
+                            SettingsPage.UPDATE_HISTORY, SettingsPage.ROOT -> Unit
+                        }
                     }
                 }
             }
@@ -411,7 +491,7 @@ private val SettingsPage.title: String
         SettingsPage.RECOMMEND -> "推荐"
         SettingsPage.NETWORK -> "网络与连接诊断"
         SettingsPage.STORAGE -> "存储"
-        SettingsPage.UPDATE_HISTORY -> "历史更新说明"
+        SettingsPage.UPDATE_HISTORY -> "历史版本"
         SettingsPage.UPDATE -> "关于与更新"
         SettingsPage.ABOUT -> "关于与免责声明"
         SettingsPage.FEEDBACK -> "反馈与建议"
@@ -498,7 +578,7 @@ private fun SettingsRootPage(
         ),
         SettingsNavItem(
             page = SettingsPage.UPDATE_HISTORY,
-            title = "历史更新说明",
+            title = "历史版本",
             icon = Icons.Outlined.History,
             summary = "当前版本 v$currentVersion · 历史版本",
         ),
@@ -1193,10 +1273,12 @@ private fun RecommendationSection(
     settings: RecommendationSettings,
     feedback: FeedbackSnapshot,
     loggedIn: Boolean,
+    refreshPromptEnabled: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onChineseOnlyChange: (Boolean) -> Unit,
     onAllowAiChange: (Boolean) -> Unit,
     onIncludeFavoritedChange: (Boolean) -> Unit,
+    onRefreshPromptChange: (Boolean) -> Unit,
     onImportMyTags: () -> Unit,
     onSetTagPreference: (String, TagPreferenceState) -> Unit,
     onRemoveTagPreference: (String) -> Unit,
@@ -1248,6 +1330,13 @@ private fun RecommendationSection(
         Spacer(Modifier.height(16.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         Spacer(Modifier.height(16.dp))
+        RecommendationSwitchRow(
+            title = "刷新提醒",
+            description = "3 分钟内重复点击推荐刷新时会弹窗提醒；关闭后不再弹出，可随时在此重新开启。",
+            checked = refreshPromptEnabled,
+            onCheckedChange = onRefreshPromptChange,
+        )
+        Spacer(Modifier.height(16.dp))
         HintRow(
             icon = Icons.Outlined.Info,
             text = "固定使用最近 30 部收藏作为画像样本（按收藏时间从新到旧、时间衰减）；样本数量与抽选方式已移除。",
@@ -1273,8 +1362,6 @@ private fun RecommendationSection(
             onRemoveTagPreference = onRemoveTagPreference,
         )
         Spacer(Modifier.height(16.dp))
-        RecommendationRefreshWarningCard()
-        Spacer(Modifier.height(18.dp))
         RecommendationGuide()
     }
 }
@@ -1511,46 +1598,6 @@ private fun TagPreferencesSection(
     }
 }
 
-/**
- * 醒目但紧凑的限流提醒：推荐生成会读取收藏页并搜索多个标签，频繁刷新可能
- * 触发站点临时封禁。放在推荐控件之后、推荐说明与工作原理之前。
- */
-@Composable
-private fun RecommendationRefreshWarningCard() {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "刷新不要太快",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "推荐生成会读取收藏页并搜索多个标签（受站点节流限制）。频繁手动刷新或重新生成可能触发站点临时封禁（temporarily banned / opening pages too fast）。建议每次刷新间隔数分钟以上；遇到限流提示请等待后再试。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-        }
-    }
-}
-
 /** A settings switch row: title + full (wrapping) explanation on the left, Switch on the right. */
 @Composable
 private fun RecommendationSwitchRow(
@@ -1585,8 +1632,10 @@ private fun RecommendationSwitchRow(
 }
 
 /**
- * 1.2.0: the long algorithm guide was removed. Only a one-sentence summary and
- * the rate-limit reminder (above) remain; per-card hit tags explain each item.
+ * 1.2.0: the long algorithm guide was removed. Only a one-sentence summary
+ * remains; per-card hit tags explain each item. 1.3.0: the always-visible
+ * refresh warning card was removed in favour of the "刷新提醒" switch, so the
+ * guide keeps a short rate-limit reminder instead.
  */
 @Composable
 private fun RecommendationGuide() {
@@ -1607,7 +1656,7 @@ private fun RecommendationGuide() {
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "推荐按你的标签偏好、收藏、浏览与阅读进度在本地排序；每条推荐会显示主要命中的标签。点“不感兴趣”可隐藏整组作品并在当前列表立即重排。",
+                text = "推荐按你的标签偏好、收藏、浏览与阅读进度在本地排序；每条推荐会显示主要命中的标签。点“不感兴趣”可隐藏整组作品并在当前列表立即重排。推荐生成会读取收藏页并搜索多个标签，请不要频繁刷新，以免触发站点限流或临时封禁。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2145,10 +2194,7 @@ private fun formatBytes(bytes: Long): String {
     return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
 }
 
-/**
- * 设置 → 历史更新说明。只展示版本号、当前版本标记与要点列表，不使用任何图标。
- * 版本按新到旧排列；当前版本由 BuildConfig.VERSION_NAME 去掉 -debug 得到。
- */
+/** One-line update status used as the summary of the root "关于与更新" row. */
 private fun updateStateSummary(state: UpdateState): String = when (state) {
     UpdateState.Idle, UpdateState.Disabled -> "检查更新"
     is UpdateState.Checking -> "正在检查…"
@@ -2167,6 +2213,7 @@ private fun UpdateSection(
     updateManager: UpdateManager,
     state: UpdateState,
     currentVersion: String,
+    onOpenVersionHistory: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -2186,10 +2233,13 @@ private fun UpdateSection(
     }
 
     SettingsSection(title = "关于与更新", icon = Icons.Outlined.Update) {
-        Text(
-            text = "当前版本 v$currentVersion",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+        // 1.3.0: show only version information and status here; tapping a version
+        // opens 历史版本 with that version expanded. Release notes/summaries are
+        // never rendered on this page any more.
+        UpdateVersionRow(
+            title = "当前版本 v$currentVersion",
+            subtitle = "点击查看该版本的详细更新",
+            onClick = { onOpenVersionHistory(currentVersion) },
         )
         Spacer(Modifier.height(3.dp))
         val lastCheck = updateManager.lastCheckMs
@@ -2288,25 +2338,14 @@ private fun UpdateSection(
         when (state) {
             is UpdateState.Available -> {
                 val release = state.release
-                Text(
-                    text = "发现新版本 v${release.versionName}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                // 1.3.0: no release-notes summary here. Only the tappable version
+                // row (opens 历史版本 with this version expanded) and the existing
+                // action buttons remain.
+                UpdateVersionRow(
+                    title = "发现新版本 v${release.versionName}",
+                    subtitle = "点击查看该版本的详细更新",
+                    onClick = { onOpenVersionHistory(release.versionName) },
                 )
-                if (release.notes.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "更新概要",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = release.notes.take(400),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2325,19 +2364,19 @@ private fun UpdateSection(
             }
             is UpdateState.Downloading -> {
                 val percent = ((state.progress ?: 0f) * 100).toInt()
-                Text(
-                    text = "正在下载更新：$percent%",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                UpdateVersionRow(
+                    title = "新版本 v${state.release.versionName}",
+                    subtitle = "正在下载更新：$percent% · 点击查看详细更新",
+                    onClick = { onOpenVersionHistory(state.release.versionName) },
                 )
                 Spacer(Modifier.height(6.dp))
                 TextButton(onClick = { updateManager.cancelDownload() }) { Text("取消下载") }
             }
             is UpdateState.ReadyToInstall -> {
-                Text(
-                    text = "下载完成，已校验 SHA-256、包名与签名",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                UpdateVersionRow(
+                    title = "新版本 v${state.release.versionName}",
+                    subtitle = "下载完成，已校验 SHA-256、包名与签名",
+                    onClick = { onOpenVersionHistory(state.release.versionName) },
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2349,8 +2388,14 @@ private fun UpdateSection(
                 }
             }
             is UpdateState.NeedsInstallPermission -> {
+                UpdateVersionRow(
+                    title = "新版本 v${state.release.versionName}",
+                    subtitle = "需要允许安装未知来源的应用",
+                    onClick = { onOpenVersionHistory(state.release.versionName) },
+                )
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "需要允许本应用安装未知来源的应用。已打开系统设置，授权后返回本页会自动重试安装。",
+                    text = "已打开系统设置，授权后返回本页会自动重试安装。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2361,8 +2406,14 @@ private fun UpdateSection(
                 ) { Text("重新尝试安装") }
             }
             is UpdateState.Installing -> {
+                UpdateVersionRow(
+                    title = "新版本 v${state.release.versionName}",
+                    subtitle = "已打开系统安装器",
+                    onClick = { onOpenVersionHistory(state.release.versionName) },
+                )
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "已打开系统安装器，请在系统界面确认安装。",
+                    text = "请在系统界面确认安装。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2375,20 +2426,36 @@ private fun UpdateSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             is UpdateState.Skipped -> {
+                UpdateVersionRow(
+                    title = "已忽略的新版本 v${state.release.versionName}",
+                    subtitle = "点击查看该版本的详细更新",
+                    onClick = { onOpenVersionHistory(state.release.versionName) },
+                )
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "已忽略 v${state.release.versionName}，启动时不再提示。",
+                    text = "启动时不再提示该版本。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(6.dp))
                 TextButton(onClick = { updateManager.clearSkippedVersion() }) { Text("取消忽略") }
             }
-            is UpdateState.Error -> if (state.manual) {
-                Text(
-                    text = state.message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+            is UpdateState.Error -> {
+                state.release?.let { release ->
+                    UpdateVersionRow(
+                        title = "新版本 v${release.versionName}",
+                        subtitle = "点击查看该版本的详细更新",
+                        onClick = { onOpenVersionHistory(release.versionName) },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                if (state.manual) {
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             is UpdateState.Checking -> Text(
                 text = "正在检查更新…",
@@ -2419,44 +2486,193 @@ private fun UpdateSection(
     }
 }
 
+/**
+ * A purely informational, tappable version row on 关于与更新. Tapping it opens
+ * 设置 → 历史版本 with that version expanded; no release notes or summary text
+ * is rendered here (1.3.0).
+ */
 @Composable
-private fun UpdateHistoryContent(currentVersion: String) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
+private fun UpdateVersionRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/**
+ * 设置 → 历史版本 (1.3.0): newest-first accordion list.
+ *
+ * - The current version (derived from BuildConfig.VERSION_NAME without "-debug")
+ *   is expanded by default; every other row starts collapsed.
+ * - At most one row is expanded at a time: opening another version collapses the
+ *   previous one, and tapping the expanded row collapses it.
+ * - [initialExpandedVersion] is the version requested from 关于与更新. When it
+ *   exists in [UpdateHistory.entries] that row is expanded and scrolled to the
+ *   top; otherwise the default (current version) applies.
+ *
+ * Collapsed rows only show the version number, the optional “当前版本” badge and
+ * the expand/collapse arrow; detailed notes are composed only while a row is expanded.
+ */
+@Composable
+private fun UpdateHistoryContent(
+    currentVersion: String,
+    initialExpandedVersion: String? = null,
+    extraEntry: UpdateHistoryEntry? = null,
+    modifier: Modifier = Modifier,
+) {
+    // 1.3.0: a remotely discovered newer release can be expanded even though it
+    // is not part of the statically bundled history list (prepended as newest).
+    val entries = remember(extraEntry) {
+        if (extraEntry != null && UpdateHistory.entries.none { it.version == extraEntry.version }) {
+            listOf(extraEntry) + UpdateHistory.entries
+        } else {
+            UpdateHistory.entries
+        }
+    }
+    val defaultExpanded = remember(currentVersion, initialExpandedVersion, extraEntry?.version) {
+        initialExpandedVersion?.takeIf { requested -> entries.any { it.version == requested } }
+            ?: UpdateHistory.initialExpandedVersionFor(currentVersion, null)
+    }
+    var expandedVersion by rememberSaveable(currentVersion, initialExpandedVersion, extraEntry?.version) {
+        mutableStateOf(defaultExpanded)
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(currentVersion, initialExpandedVersion, extraEntry?.version) {
+        val index = entries.indexOfFirst { it.version == defaultExpanded }
+        if (index > 0) {
+            listState.scrollToItem(index)
+        }
+    }
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        UpdateHistory.entries.forEach { entry ->
-            val isCurrent = entry.version == currentVersion
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        items(
+            items = entries,
+            key = { entry -> entry.version },
+        ) { entry ->
+            UpdateHistoryEntryCard(
+                entry = entry,
+                isCurrent = entry.version == currentVersion,
+                expanded = expandedVersion == entry.version,
+                onToggle = {
+                    expandedVersion = UpdateHistory.toggleExpandedVersion(
+                        currentlyExpanded = expandedVersion,
+                        clickedVersion = entry.version,
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateHistoryEntryCard(
+    entry: UpdateHistoryEntry,
+    isCurrent: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            },
+        ),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onToggle)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "v${entry.version}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (isCurrent) {
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
                         Text(
-                            text = "v${entry.version}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "当前版本",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
-                        if (isCurrent) {
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                            ) {
-                                Text(
-                                    text = "当前版本",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
                     }
-                    Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = if (expanded) {
+                        "收起 v${entry.version} 的更新内容"
+                    } else {
+                        "展开 v${entry.version} 的更新内容"
+                    },
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (expanded) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
+                ) {
                     entry.notes.forEach { note ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),

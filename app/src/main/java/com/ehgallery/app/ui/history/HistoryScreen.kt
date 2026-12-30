@@ -1,5 +1,6 @@
 package com.ehgallery.app.ui.history
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,14 +25,19 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,21 +48,31 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,8 +85,10 @@ import com.ehgallery.app.data.download.DownloadStatus
 import com.ehgallery.app.data.download.GalleryDownloadState
 import com.ehgallery.app.data.local.AppPreferences
 import com.ehgallery.app.data.model.ReadingHistoryEntry
+import com.ehgallery.app.ui.components.BackToTopButton
 import com.ehgallery.app.ui.components.CoverImage
 import com.ehgallery.app.ui.components.EmptyState
+import com.ehgallery.app.ui.components.LocalGalleryFilter
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -105,8 +123,11 @@ fun HistoryRoute(
     )
     val readingHistory by vm.readingHistory.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val readingSearch by vm.readingSearch.collectAsStateWithLifecycle()
+    val downloadSearch by vm.downloadSearch.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     val readingListState = rememberLazyListState()
@@ -121,6 +142,57 @@ fun HistoryRoute(
             compareByDescending<GalleryDownloadState> { it.updatedAt }
                 .thenBy { it.displayTitle },
         )
+    }
+
+    val currentSearch = if (selectedTab == 0) readingSearch else downloadSearch
+    val filteredReading = remember(readingHistory, readingSearch.query) {
+        LocalGalleryFilter.filter(
+            items = readingHistory,
+            query = readingSearch.query,
+            title = { it.title },
+            category = { it.category },
+        )
+    }
+    val filteredDownloads = remember(downloadList, downloadSearch.query) {
+        LocalGalleryFilter.filter(
+            items = downloadList,
+            query = downloadSearch.query,
+            title = { it.displayTitle },
+            category = { it.category },
+        )
+    }
+
+    // Local search only: system Back closes the active search (and its filter)
+    // before it would leave the page. Each sub-tab owns its own query.
+    val closeCurrentSearch: () -> Unit = {
+        focusManager.clearFocus()
+        if (selectedTab == 0) vm.closeReadingSearch() else vm.closeDownloadSearch()
+    }
+    BackHandler(enabled = currentSearch.active, onBack = closeCurrentSearch)
+
+    // Show matches from the top when a query narrows the list. Unfiltered
+    // scrolling (and the per-tab listState) is left untouched otherwise; on
+    // re-entry the remembered previous query equals the current one, so the
+    // restored scroll position is not disturbed.
+    var lastReadingScrollQuery by remember { mutableStateOf(readingSearch.query) }
+    LaunchedEffect(readingSearch.query) {
+        if (readingSearch.query == lastReadingScrollQuery) return@LaunchedEffect
+        lastReadingScrollQuery = readingSearch.query
+        if (readingSearch.active && readingSearch.query.isNotBlank() &&
+            readingListState.firstVisibleItemIndex > 0
+        ) {
+            readingListState.scrollToItem(0)
+        }
+    }
+    var lastDownloadScrollQuery by remember { mutableStateOf(downloadSearch.query) }
+    LaunchedEffect(downloadSearch.query) {
+        if (downloadSearch.query == lastDownloadScrollQuery) return@LaunchedEffect
+        lastDownloadScrollQuery = downloadSearch.query
+        if (downloadSearch.active && downloadSearch.query.isNotBlank() &&
+            downloadListState.firstVisibleItemIndex > 0
+        ) {
+            downloadListState.scrollToItem(0)
+        }
     }
 
     val showMessage: (String) -> Unit = { message ->
@@ -145,23 +217,39 @@ fun HistoryRoute(
             .background(MaterialTheme.colorScheme.background),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp),
+                    .padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "历史与下载",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "继续上次的阅读，管理本地下载",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "历史与下载",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "继续上次的阅读，管理本地下载",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!currentSearch.active) {
+                    IconButton(
+                        onClick = {
+                            if (selectedTab == 0) vm.openReadingSearch() else vm.openDownloadSearch()
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = if (selectedTab == 0) "搜索阅读记录" else "搜索下载",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
             HistoryTabs(
                 selectedTab = selectedTab,
@@ -172,10 +260,37 @@ fun HistoryRoute(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             )
+            if (currentSearch.active) {
+                // Recreate the field per sub-tab so its query/focus belong to
+                // that tab and the other tab's search state stays independent.
+                key(selectedTab) {
+                    HistorySearchRow(
+                        query = currentSearch.query,
+                        placeholder = if (selectedTab == 0) {
+                            "搜索阅读记录（标题、分类）"
+                        } else {
+                            "搜索下载（标题、分类）"
+                        },
+                        onQueryChange = { value ->
+                            if (selectedTab == 0) vm.onReadingQueryChange(value) else vm.onDownloadQueryChange(value)
+                        },
+                        onClear = {
+                            if (selectedTab == 0) vm.clearReadingQuery() else vm.clearDownloadQuery()
+                        },
+                        onClose = closeCurrentSearch,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 2.dp),
+                    )
+                }
+            }
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (selectedTab == 0) {
                     ReadingHistoryContent(
                         entries = readingHistory,
+                        visibleEntries = filteredReading,
+                        searchQuery = readingSearch.query,
+                        onClearSearch = vm::clearReadingQuery,
                         listState = readingListState,
                         onOpen = { entry -> openEntry(entry.gid, entry.token, entry.page) },
                         onDelete = { entry ->
@@ -188,6 +303,9 @@ fun HistoryRoute(
                 } else {
                     DownloadsContent(
                         downloads = downloadList,
+                        visibleDownloads = filteredDownloads,
+                        searchQuery = downloadSearch.query,
+                        onClearSearch = vm::clearDownloadQuery,
                         listState = downloadListState,
                         onOpen = { state -> openEntry(state.gid, state.token, -1) },
                         onCancel = { state ->
@@ -238,6 +356,110 @@ fun HistoryRoute(
             },
             onDismiss = { pendingDelete = null },
         )
+    }
+}
+
+/**
+ * In-page search field for reading history / downloads. It only enters
+ * composition after the user taps the header search icon; on entry it requests
+ * focus (raising the IME) once the TextField is attached. Matching happens
+ * locally over title + gallery category, so no IME action triggers a request.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HistorySearchRow(
+    query: String,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        var attempt = 0
+        while (!focused && attempt < 2) {
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+            withFrameNanos { }
+            attempt++
+        }
+    }
+    val colors = TextFieldDefaults.colors(
+        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        focusedIndicatorColor = Color.Transparent,
+        unfocusedIndicatorColor = Color.Transparent,
+        disabledIndicatorColor = Color.Transparent,
+        cursorColor = MaterialTheme.colorScheme.primary,
+        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .onFocusChanged { focused = it.isFocused },
+            placeholder = {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            textStyle = MaterialTheme.typography.bodyMedium,
+            singleLine = true,
+            shape = RoundedCornerShape(26.dp),
+            colors = colors,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = onClear) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "清除搜索",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = { focusManager.clearFocus() },
+            ),
+        )
+        Spacer(Modifier.width(2.dp))
+        TextButton(
+            onClick = {
+                focusManager.clearFocus()
+                onClose()
+            },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        ) {
+            Text(
+                text = "取消",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -348,40 +570,89 @@ private fun HistoryTab(
 @Composable
 private fun ReadingHistoryContent(
     entries: List<ReadingHistoryEntry>,
+    visibleEntries: List<ReadingHistoryEntry>,
+    searchQuery: String,
+    onClearSearch: () -> Unit,
     listState: LazyListState,
     onOpen: (ReadingHistoryEntry) -> Unit,
     onDelete: (ReadingHistoryEntry) -> Unit,
     onClear: () -> Unit,
     onGoSearch: () -> Unit,
 ) {
-    if (entries.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            EmptyState(
-                icon = Icons.Outlined.MenuBook,
-                title = "还没有阅读记录",
-                message = "打开画廊开始阅读后，这里会记录你的阅读进度，方便随时继续。",
-                actionLabel = "去搜索",
-                onAction = onGoSearch,
-            )
-        }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "reading-header") {
-                HistoryListHeader(countLabel = "共 ${entries.size} 条阅读记录", onClear = onClear)
+    val searching = searchQuery.isNotBlank()
+    when {
+        entries.isEmpty() -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = Icons.Outlined.MenuBook,
+                    title = "还没有阅读记录",
+                    message = "打开画廊开始阅读后，这里会记录你的阅读进度，方便随时继续。",
+                    actionLabel = "去搜索",
+                    onAction = onGoSearch,
+                )
             }
-            items(
-                items = entries,
-                key = { entry -> "${entry.gid}/${entry.token}" },
-            ) { entry ->
-                ReadingHistoryCard(
-                    entry = entry,
-                    onOpen = { onOpen(entry) },
-                    onDelete = { onDelete(entry) },
+        }
+        visibleEntries.isEmpty() && searching -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                EmptyState(
+                    icon = Icons.Outlined.Search,
+                    title = "没有匹配的阅读记录",
+                    message = "没有标题或分类包含“${searchQuery.trim()}”的阅读记录。仅按标题与分类搜索。",
+                    actionLabel = "清除搜索",
+                    onAction = onClearSearch,
+                )
+            }
+        }
+        visibleEntries.isEmpty() -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = Icons.Outlined.MenuBook,
+                    title = "还没有阅读记录",
+                    message = "打开画廊开始阅读后，这里会记录你的阅读进度，方便随时继续。",
+                    actionLabel = "去搜索",
+                    onAction = onGoSearch,
+                )
+            }
+        }
+        else -> {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "reading-header") {
+                        HistoryListHeader(
+                            countLabel = if (searching) {
+                                "找到 ${visibleEntries.size} 条 · 共 ${entries.size} 条阅读记录"
+                            } else {
+                                "共 ${entries.size} 条阅读记录"
+                            },
+                            onClear = onClear,
+                        )
+                    }
+                    items(
+                        items = visibleEntries,
+                        key = { entry -> "${entry.gid}/${entry.token}" },
+                    ) { entry ->
+                        ReadingHistoryCard(
+                            entry = entry,
+                            onOpen = { onOpen(entry) },
+                            onDelete = { onDelete(entry) },
+                        )
+                    }
+                }
+                BackToTopButton(
+                    listState = listState,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
                 )
             }
         }
@@ -512,6 +783,9 @@ private fun ReadingHistoryCard(
 @Composable
 private fun DownloadsContent(
     downloads: List<GalleryDownloadState>,
+    visibleDownloads: List<GalleryDownloadState>,
+    searchQuery: String,
+    onClearSearch: () -> Unit,
     listState: LazyListState,
     onOpen: (GalleryDownloadState) -> Unit,
     onCancel: (GalleryDownloadState) -> Unit,
@@ -519,39 +793,80 @@ private fun DownloadsContent(
     onDelete: (GalleryDownloadState) -> Unit,
     onGoSearch: () -> Unit,
 ) {
-    if (downloads.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            EmptyState(
-                icon = Icons.Outlined.Download,
-                title = "还没有本地下载",
-                message = "在画廊详情页或阅读器右上角菜单点击“下载本地”后，会出现在这里",
-                actionLabel = "去搜索",
-                onAction = onGoSearch,
-            )
-        }
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "download-header") {
-                DownloadListHeader(
-                    count = downloads.size,
-                    totalBytes = downloads.sumOf { it.bytes },
+    val searching = searchQuery.isNotBlank()
+    when {
+        downloads.isEmpty() -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = Icons.Outlined.Download,
+                    title = "还没有本地下载",
+                    message = "在画廊详情页或阅读器右上角菜单点击“下载本地”后，会出现在这里",
+                    actionLabel = "去搜索",
+                    onAction = onGoSearch,
                 )
             }
-            items(
-                items = downloads,
-                key = { state -> state.key },
-            ) { state ->
-                DownloadCard(
-                    state = state,
-                    onOpen = { onOpen(state) },
-                    onCancel = { onCancel(state) },
-                    onResume = { onResume(state) },
-                    onDelete = { onDelete(state) },
+        }
+        visibleDownloads.isEmpty() && searching -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                EmptyState(
+                    icon = Icons.Outlined.Search,
+                    title = "没有匹配的本地下载",
+                    message = "没有标题或分类包含“${searchQuery.trim()}”的本地下载。仅按标题与分类搜索。",
+                    actionLabel = "清除搜索",
+                    onAction = onClearSearch,
+                )
+            }
+        }
+        visibleDownloads.isEmpty() -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = Icons.Outlined.Download,
+                    title = "还没有本地下载",
+                    message = "在画廊详情页或阅读器右上角菜单点击“下载本地”后，会出现在这里",
+                    actionLabel = "去搜索",
+                    onAction = onGoSearch,
+                )
+            }
+        }
+        else -> {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 80.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "download-header") {
+                        DownloadListHeader(
+                            count = visibleDownloads.size,
+                            totalCount = downloads.size,
+                            totalBytes = visibleDownloads.sumOf { it.bytes },
+                            searching = searching,
+                        )
+                    }
+                    items(
+                        items = visibleDownloads,
+                        key = { state -> state.key },
+                    ) { state ->
+                        DownloadCard(
+                            state = state,
+                            onOpen = { onOpen(state) },
+                            onCancel = { onCancel(state) },
+                            onResume = { onResume(state) },
+                            onDelete = { onDelete(state) },
+                        )
+                    }
+                }
+                BackToTopButton(
+                    listState = listState,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp),
                 )
             }
         }
@@ -561,17 +876,22 @@ private fun DownloadsContent(
 @Composable
 private fun DownloadListHeader(
     count: Int,
+    totalCount: Int,
     totalBytes: Long,
+    searching: Boolean,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (totalBytes > 0L) {
-                "共 $count 个本地下载 · 占用 ${formatBytes(totalBytes)}"
-            } else {
-                "共 $count 个本地下载"
+            text = buildString {
+                if (searching) {
+                    append("找到 $count 个 · 共 $totalCount 个本地下载")
+                } else {
+                    append("共 $count 个本地下载")
+                }
+                if (totalBytes > 0L) append(" · 占用 ${formatBytes(totalBytes)}")
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -5,10 +5,26 @@ import com.ehgallery.app.data.EhRepository
 import com.ehgallery.app.data.download.GalleryDownloadState
 import com.ehgallery.app.data.local.AppPreferences
 import com.ehgallery.app.data.model.ReadingHistoryEntry
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+/**
+ * In-page local search state for one of the two history tabs.
+ *
+ * The keyword lives in [HistoryViewModel] so it survives switching between the
+ * reading and downloads tabs as well as switching bottom tabs; each tab keeps
+ * an independent query. Only title + gallery category are matched locally, so
+ * there is no network request and no state to clear on dispose.
+ */
+data class HistorySearchState(
+    val active: Boolean = false,
+    val query: String = "",
+)
 
 /**
  * State holder for the "history & downloads" page.
@@ -26,6 +42,52 @@ class HistoryViewModel(
 
     /** Offline download states keyed by "$gid/$token", including active jobs. */
     val downloads: StateFlow<Map<String, GalleryDownloadState>> = repository.downloads
+
+    private val _readingSearch = MutableStateFlow(HistorySearchState())
+
+    /** Search state of the reading-history tab (independent from downloads). */
+    val readingSearch: StateFlow<HistorySearchState> = _readingSearch.asStateFlow()
+
+    private val _downloadSearch = MutableStateFlow(HistorySearchState())
+
+    /** Search state of the downloads tab (independent from reading history). */
+    val downloadSearch: StateFlow<HistorySearchState> = _downloadSearch.asStateFlow()
+
+    fun openReadingSearch() {
+        _readingSearch.update { it.copy(active = true) }
+    }
+
+    /** Closing the search clears its keyword so the unfiltered list returns. */
+    fun closeReadingSearch() {
+        _readingSearch.value = HistorySearchState()
+    }
+
+    fun onReadingQueryChange(query: String) {
+        _readingSearch.update { it.copy(query = query) }
+    }
+
+    /** Clears the keyword but keeps the search field open. */
+    fun clearReadingQuery() {
+        _readingSearch.update { it.copy(query = "") }
+    }
+
+    fun openDownloadSearch() {
+        _downloadSearch.update { it.copy(active = true) }
+    }
+
+    /** Closing the search clears its keyword so the unfiltered list returns. */
+    fun closeDownloadSearch() {
+        _downloadSearch.value = HistorySearchState()
+    }
+
+    fun onDownloadQueryChange(query: String) {
+        _downloadSearch.update { it.copy(query = query) }
+    }
+
+    /** Clears the keyword but keeps the search field open. */
+    fun clearDownloadQuery() {
+        _downloadSearch.update { it.copy(query = "") }
+    }
 
     fun removeReading(gid: Long, token: String) {
         repository.removeReadingHistory(gid, token)

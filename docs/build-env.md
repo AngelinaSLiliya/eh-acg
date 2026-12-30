@@ -475,3 +475,62 @@ APK 核对：
 - 发布前清理：`app/build/`、`.gradle/`、`build/`、`.kotlin/` 与重复的 `release/EH-Acg-1.2.1-release.apk` 已删除（释放约 456 MB）；源码、dist 当前/旧 APK、文档、签名材料与 `.analysis` 未动。
 - 发布后在线验证：`releases/latest` = `v1.2.2`；`update.json` 下载可解析且版本/哈希正确；APK 下载 URL HEAD 200 且 Content-Length = 14,557,283；GitHub Issue 模板在线可读。
 - 未真机验证（留给后续真机复测）：应用内更新器实际下载安装 1.2.2、桌面图标/首启公告、各页面交互、反馈页跳转登录后的表单显示、小米长截图。发布后若发现需要修复，按下一版本（1.2.3）处理。
+
+
+---
+
+## 49. **1.3.0 本地验收构建（2026-12-31，未 commit / 未推包）**
+
+### 本轮需求与实现
+- **底栏/导航**：新增主页；底栏顺序 主页/搜索/收藏/历史/设置（`MainTabs.kt`，`AppRoot.kt` 重构为 MAIN 单入口 + 外置 gallery/reader/login/tag/uploader 路由）。`HorizontalPager` 跟手滑动 + 吸附动画；设置根页可滑、设置子页禁滑（`SettingsRoute` 新增 `resetToRootRequest`/`onSubpageChanged`）；Tab 页面 `SaveableStateProvider` + MAIN 作用域 ViewModel 保留滚动/搜索/频道状态；`CardFavoriteProvider` 包住 NavHost。
+- **主页**：`ui/home/HomeScreen.kt`、`EhFeedViewModel.kt`；左上角搜索按钮 + 仅点击三频道（推荐/EH热门/EH排行）；推荐复用 `SearchViewModel`（独立 `home-recommendation` 实例）；EH 热门/排行新数据层（`EhFeedModels.kt`、`EhFeedParser.kt`、`EhApi`/`EhUrls`/`EhRepository`）：Popular `/popular?inline_set=dm_l`；Toplists `/toplist.php?tl=...`（日15/月13/年12/总11，站点无周榜）；`matchesChineseFilter()` 按 `language:chinese` 本地过滤；Toplists 下一页由 `table.ptt/ptb` 解析；Toplists 分页/中文空页支持加载下一页。
+- **搜索**：根搜索改版（`SearchScreen.kt` RootSearchIdle + AnimatedContent 上/下滑）；底部输入自动聚焦（FocusRequester 重试 3 帧）、历史/联想向上弹；筛选/清空历史对话框保留；提交后上移+保留旧折叠；`SearchViewModel` 新增 `searchOnly`、`resetToIdle()`；主页搜索/历史“去搜索”走 `openSearchNew`（resetRequest + focusRequest）重置为底部新搜索；底栏搜索 Tab 保留结果；返回键改为 IME 感知（先收键盘 → 清草稿/清搜索回主页）；结果态加 imePadding；`isImeVisible` 等价用 `WindowInsets.ime.getBottom(density)>0`；底栏/分页在 IME 可见时隐藏/禁用，由 MainTabs 控制。
+- **收藏/历史/下载**：`FavoritesScreen/ViewModel`、`HistoryScreen/ViewModel`、`DownloadStore/Manager` 新增 `GalleryDownloadState.category`；右上角搜索图标（点击才展开、自动聚焦、仅标题+分类本地过滤）；收藏搜索激活时自动逐页拉取剩余收藏（350ms 起始等待、失败停、手动重试）；各自回顶 FAB（`BackToTopButton`）；收藏页 `favoritesRevision` 静默刷新、滚动 token 消费防返回跳顶；收藏页加载的 gid 通过 `EhRepository.rememberKnownFavoritedGids` 合并进 known 集合（epoch 校验改为 authEpoch，避免失败登录导致永久失配）。
+- **卡片心形**：`GalleryCards.kt` 新增 `CardFavoriteActions`/`LocalCardFavoriteActions`、`GalleryListCard`/`GalleryGridCard` 右下角 40dp/36dp 心形；`CardFavoriteHost.kt` `CardFavoriteProvider` 复用 `FavoriteSheet` 状态机（未登录→登录；已登录打开面板、读取 editor/categories、保存/移除、200 字节备注校验、NotLoggedIn 处理）。
+- **详情/推荐**：`SimilarGalleryPicker.LIMIT=10`；推荐刷新提示移除常驻警告卡（`RecommendationFeed`），`SearchViewModel.refreshRecommendations/confirmRecommendationRefresh(dontAskAgain)` + `AppPreferences.recommendRefreshPromptEnabled`（key `recommend_refresh_prompt_enabled`，默认 true），设置推荐页新增「刷新提醒」开关，Home 弹窗含“以后不再提示”复选框。
+- **更新中心**：`UpdateHistoryEntry.summary`；1.3.0 summary 6 行/notes 9 条；`UpdateHistory.currentVersion/currentEntry/initialExpandedVersionFor/toggleExpandedVersion/releaseNotesLines`；设置入口/页名「历史版本」；手风琴单开（当前默认展开、其他收起、折叠行只留版本号+徽标+箭头）；`WhatsNewDialog` 仅显示 summary，标题小字「详细更新见：设置 → 历史版本」，无查看详细按钮；`UpdateSection` 只显示版本行，点开历史版本并展开目标版本；远程新版本（不在静态 entries）用 release notes 动态合成条目；刷新提醒开关。
+- **反馈渠道**：用户确认暂时维持现状（仅 GitHub Issues），未改。
+- **版本**：`app/build.gradle.kts` → versionCode 16 / versionName 1.3.0；README/release-notes/checklist/Android Studio 文档同步；UpdateHistory/WhatsNew 增加 1.3.0 条目。
+
+### 并行 Agent
+- `eh-feeds`：EH Feed 数据层 + fixtures + 10 项测试。
+- `local-search`：收藏/历史/下载本地搜索、自动补页、回顶、下载分类；`LocalGalleryFilter` 6 项测试。
+- `update-center`：更新历史/公告/关于与更新/刷新提醒设置；`UpdateHistoryTest` 8 项。
+- `card-favorite`：卡片心形与收藏面板桥接；`CardFavoriteHostTest` 9 项。
+- 只读复审：`nav-search-review`（4 中/低）、`feature-review`（1 高/2 中/4 低）。已修：known gid epoch 失配（改 authEpoch 比较）、Favorites 返回跳顶（消费 scroll token）、历史折叠行多余文字、关于与更新远程新版本明细、搜索 focusRequest 泄漏/IME 返回/新搜索重置、EH 排行 loadingMore 卡死、中文空页可加载下一页、RecommendationList modifier 丢失、搜索结果态 IME padding。保留为已知边界：刷新冷却仅内存、卡心形打开面板而非一键默认收藏、全部视图长按移除后的分类计数可能滞后、下载首个详情失败时分类为空；自动聚焦依赖设备 IME 行为需真机确认。
+
+### 构建 / 文件状态
+- 构建（命令行，使用项目自带 SDK `.tools/android-sdk` 含 API35/Build-Tools35）：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → BUILD SUCCESSFUL；测试 **328 项 = 323 通过 + 5 实时跳过，0 失败**；lint **0 Error / 9 Warning**。
+- release：`dist/EH Acg-1.3.0-release.apk`，14,671,975 字节，SHA-256 `9E6B0BA50FA328E63CA70699A1C3B9DF69F5907220E9EB9F76218D5618A9CE0A`（正式签名 `cf346f26…f847be`，versionCode 16 / 1.3.0）
+- debug：`dist/EH Acg-1.3.0-debug.apk`，21,992,853 字节，SHA-256 `C5E42B5CE418335DB5AF8564DD5FAD5713B88ACECEA3B1F77EB5E5253C452CC4`
+- 未 commit / 未 push / 未创建 Release；`dist/update.json`、`release/update.json` 仍为 1.2.2。改动位于工作区（含新增 `.kt`、fixtures、docs 及 3 个 1.3.0 文档）。
+- Android Studio 配置（2026-12-31 实际完成）：项目 `local.properties` 指向项目自带 SDK `.tools\android-sdk`（API35/Build-Tools35 齐全）；`.idea/gradle.xml` 使用本地 Gradle 8.11.1（`distributionType=LOCAL`），Gradle JDK 为 JBR21；临时把代理写入 `gradle.properties` 完成首次依赖下载（约 16 分钟），依赖缓存至 `C:\Users\AOC\.gradle` 后已还原 `gradle.properties`。Android Studio 内 **Gradle Sync 成功**、**Build → Make Project（Ctrl+F9）成功（1m47s）**，debug APK 生成。**USB 真机（2026-12-31 05:10）**：识别 Xiaomi 25019PNF3C（Android 17 / API 37）并安装启动 `dist/EH Acg-1.3.0-debug.apk`（versionCode 16 / 1.3.0-debug），手机已显示 1.3.0 五栏首页、无启动崩溃；Android Studio 顶栏也曾显示 Xiaomi 真机为运行目标。随后手机 USB 在 05:14 前后反复掉线，截稿时 `adb devices` 为空，**Android Studio 点 Run 的完整闭环未验证**。模拟器仍受限于 Windows Hypervisor Platform 未启用及项目 SDK 无 Emulator/系统镜像；详细处理见 `docs/android-studio-run-test.md` §3。
+- 未真机验证（需用户本地确认）：底栏滑动动画与手势冲突、搜索底部输入/焦点/IME 返回与底栏显隐、收藏自动补页真机网络行为、卡片心形/旧收藏实心、历史版本滚动定位、Android Studio 模拟器首次运行、EH 热门/Popular 与 Toplists 真实线上解析与分页、中文筛选（线上下一个快照可能变化）。**EH 热门/排行当前环境代理不可用，未做真实线上抓取验证**。
+
+## 50. **1.3.0 本地验收反馈修复（2026-12-31，未 commit / 未推包）**
+
+§49 是修复前的首次验收构建；以下是本轮用户 debug 反馈后的最终源码和制品。版本仍是 **1.3.0 / versionCode 16**，未 commit / push / 发布。
+
+### 根因与修复
+1. **详情页“相似推荐”消失（`SimilarGalleryPicker` + `GalleryDetailViewModel`）**
+   - 1.3.0 把 `LIMIT` 从 5 提到 10，`loadSimilar()` 又把 `LIMIT` 当首次搜索的 seed 数，构造出 6–10 个内含标签的 `SearchCriteria`；`SearchQueryBuilder.MAX_TAGS=5` 会抛 `Validation`，外层 catch 把异常静默成空列表，于是标签较多的画廊整块推荐消失。
+   - 修复：新增 `SimilarGalleryPicker.searchSeeds(detail)`，首次查询固定使用 `SearchQueryBuilder.MAX_TAGS`（最多 5 个标签）；`pick(limit=LIMIT)` 仍最多 10 条，回退仍最多 2 个标签。新增回归单测覆盖 8 个非语言标签：查询种子=5 且通过校验，旧写法会产生非法 >5 标签查询。
+   - 真机验证：10 个非语言标签的画廊（`[HIGH:LAND (Takashima Shoa)] Dokusen Misui | 獨占未遂 (Blue Archive) [Chinese] [Digital]`）详情页底部出现“相似推荐”。
+2. **搜索回车时可能误入收藏/底栏消失（IME 与分页并发）**
+   - 旧实现底栏/分页只看 `selectedTab` 和窗口级 IME；`SearchScreen` 的 IME 布局也使用窗口级 `imeVisible`。相邻页（收藏/历史本地搜索）的键盘会污染搜索页状态，且回车清掉焦点后到键盘完全收起前存在切页窗口。
+   - 修复：`SearchScreen` 通过 `isSearchImeActive(fieldFocused, imeVisible)` 只认自身聚焦的输入框；`MainTabsHost` 读取 `WindowInsets.ime`，整个可见期间 `HorizontalPager` 禁用滑动；底栏隐藏要求“当前实际分页、selectedTab 都是搜索，且搜索输入活跃”。新增 `MainTabsStateTest` 4 项覆盖 IME 锁页、底栏条件、搜索 IME 归属。
+   - 真机验证（临时包）：普通回车正常出结果且底栏可见；触发 IME Enter 后立刻横滑仍停留搜索页，没有跳到收藏。
+3. **先搜索一次、再左右滑动时搜索/主页 UI 混层或底栏不同步**
+   - 根因：`MainTabsHost` 中 `LaunchedEffect(pagerState)` 长期收集 `pagerState.settledPage`，但没有把 `selectedTab` 放进 key，协程闭包始终捕获首次组合的 `selectedTab`（通常为 `HOME`）。搜索后（`SEARCH`）滑回初始 `HOME` 时 `route == 旧 selectedTab`，跳过 `onPagerTabSelected(HOME)`，于是 `selectedTab` 仍为 SEARCH：底栏高亮搜索，页面却是主页/Home 默认流，看起来像搜索与主页混层。
+   - 修复：保留单次 `LaunchedEffect(pagerState)`，通过 `rememberUpdatedState(selectedTab)` 在回调时读取当前选中页；不能简单把 `selectedTab` 加进 key——那会让 `snapshotFlow` 每次重启并立即发射旧的 `settledPage`，把刚点击的底栏又拉回旧页。底栏判断另用 `pagerState.currentPage` 的实际页路由 `pagerRoute`，避免一帧滞后导致隐藏底栏。
+   - 验证：单测与编译通过；真机最终滑页重放受本机旧版 `uiautomator` 驱动异常（`Error changing dalvik-cache ownership : Permission denied / Aborted`）影响，未能在最终修复包上再次完整重放，发布前需在新包上手动重复“先搜索一次，再滑出/滑回主页与搜索”确认。
+
+### 测试与制品
+- 构建：最终版单次执行 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug`（`--no-daemon --offline`，`lint-gradle:31.7.3` 已缓存）→ BUILD SUCCESSFUL（1m37s）。
+- 测试：**333 项 = 328 通过 + 5 项 LiveSiteTest 跳过，0 失败**（新增 `SimilarGalleryPickerTest` 1 项 + `MainTabsStateTest` 4 项）。
+- lint：**0 Error / 33 Warning / 5 Info**；Warning 以既有 `GradleDependency`、弃用图标、AGP 版本等为主，本次改动未产生 lint error。
+- debug：`dist/EH Acg-1.3.0-debug.apk`，21,729,722 字节，SHA-256 `C08D1DD337AE54EBFF9A75B2E15ED227B7E8BF8305D672FEAA8FBB4905D1B4C9`，证书 `ec38eafe9660285f5340559a709373e8e6a746385bac486dd1ce47410a7731a6`。
+- release：`dist/EH Acg-1.3.0-release.apk`，14,655,591 字节，SHA-256 `D7D095CA5DF5FA9D622B9566CFC1D8ABCCC16CADE84BE04103F9B20D966EB370`，证书 `cf346f26dbd9a929e6ec908abe4f4ba69c193d63d83ea7b4a36e8c109ff847be`。
+- 修复前旧 1.3.0 制品备份在工作区 `.analysis/old-dist/before-1.3.0-ui-fixes-20261231/`。
+- **签名**：旧 debug APK/手机旧 debug 的证书为 `3be4ffca…`；当前 `~/.android/debug.keystore` 已重新生成为 `ec38eafe…`，旧调试私钥全盘未找到。新 debug 不能覆盖旧 debug，首次安装需先卸载旧 debug（debug 数据会清；release 签名未变，可直接升级）。临时验证包 `com.ehgallery.app.debugnext` 测试后已卸载，手机上的旧 debug 未卸载。
+- 真机：Xiaomi 25019PNF3C（Android 17 / API 37，`83caacf`）。Android Studio 点 Run 的完整闭环仍未验证；1.3.0 仍未 commit / push / 发布。

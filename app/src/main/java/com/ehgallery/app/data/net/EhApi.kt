@@ -3,6 +3,8 @@ package com.ehgallery.app.data.net
 import com.ehgallery.app.core.toUserMessage
 import com.ehgallery.app.data.model.ConnectionDiagnostic
 import com.ehgallery.app.data.model.DiagnosticIssue
+import com.ehgallery.app.data.model.EhFeedPage
+import com.ehgallery.app.data.model.EhToplistType
 import com.ehgallery.app.data.model.FavoriteEditor
 import com.ehgallery.app.data.model.FavoritesPage
 import com.ehgallery.app.data.model.GalleryDetail
@@ -11,6 +13,7 @@ import com.ehgallery.app.data.model.GalleryPageRef
 import com.ehgallery.app.data.model.SearchCriteria
 import com.ehgallery.app.data.model.SearchPage
 import com.ehgallery.app.data.model.UserProfile
+import com.ehgallery.app.data.parser.EhFeedParser
 import com.ehgallery.app.data.parser.FavoriteEditorParser
 import com.ehgallery.app.data.parser.FavoritesParser
 import com.ehgallery.app.data.parser.GalleryDetailParser
@@ -56,6 +59,34 @@ class EhApi(
     }
 
     private fun parseSearch(body: String): SearchPage = SearchParser.parse(body)
+
+    /**
+     * Official Popular feed (guest-accessible, no pagination). Uses the shared
+     * search throttle like every other list request; compact layout is forced
+     * by [EhUrls.popular]. Parse failures surface as [EhException.Parse] and
+     * site error/rate-limit pages as their dedicated [EhException] types.
+     */
+    suspend fun popular(): EhFeedPage {
+        val url = EhUrls.popular()
+        throttle.awaitSlot()
+        return EhFeedParser.parsePopular(fetchText(getRequest(url, EhUrls.HOME)))
+    }
+
+    /**
+     * One zero-based page of an official gallery toplist (guest-accessible).
+     * The next page index is parsed from the site's own pagination links, not
+     * guessed from the number of rows. Negative page indices are rejected
+     * before any request is made.
+     */
+    suspend fun toplist(type: EhToplistType, page: Int = 0): EhFeedPage {
+        if (page < 0) throw EhException.Validation("无效的排行榜页码。")
+        val url = EhUrls.toplist(type, page)
+        throttle.awaitSlot()
+        return EhFeedParser.parseToplist(
+            fetchText(getRequest(url, EhUrls.HOME)),
+            currentPage = page,
+        )
+    }
 
     suspend fun galleryDetail(gid: Long, token: String): GalleryDetail {
         val url = EhUrls.galleryDetail(gid, token)

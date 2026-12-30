@@ -48,6 +48,12 @@ data class GalleryDownloadState(
     val token: String,
     val status: DownloadStatus = DownloadStatus.IDLE,
     val title: String = "",
+    /**
+     * Gallery type remembered from [DownloadMeta.category] / the gallery
+     * detail. Used by the downloads page for local title+category search; null
+     * for metadata saved before the field existed.
+     */
+    val category: GalleryCategory? = null,
     val totalPages: Int = 0,
     val downloadedPages: Int = 0,
     val failedPages: Int = 0,

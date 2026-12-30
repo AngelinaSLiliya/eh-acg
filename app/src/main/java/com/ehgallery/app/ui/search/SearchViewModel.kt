@@ -67,6 +67,13 @@ class SearchViewModel(
      * History; a tag-search screen pushed on top must not steal them.
      */
     private val observePendingSearches: Boolean = true,
+    /**
+     * 1.3.0: the root Search tab is now a pure search screen whose input starts
+     * docked at the bottom. It must not load the recommendation/default home
+     * feed. The Home tab creates a separate SearchViewModel with searchOnly=false
+     * for the personal recommendation feed.
+     */
+    private val searchOnly: Boolean = false,
 ) : ViewModel() {
 
     /** Only the root Search tab owns the recommendation home content. */
@@ -163,6 +170,18 @@ class SearchViewModel(
             // A gallery tag link opens a dedicated search page for that exact
             // tag and records it in history so it can be revisited later.
             runSearch(initialCriteria, recordHistory = !initialCriteria.isDefault)
+        } else if (searchOnly) {
+            // 1.3.0 root Search tab: idle until the user submits something.
+            // No recommendation work, no default feed request.
+            _state.update { it.copy(isLoading = false, isDefaultFeed = false) }
+            if (observePendingSearches) {
+                viewModelScope.launch {
+                    repository.pendingSearch.filterNotNull().collect { criteria ->
+                        repository.clearPendingSearch()
+                        runSearch(criteria, recordHistory = !criteria.isDefault)
+                    }
+                }
+            }
         } else {
             // A request posted from History before this screen was created wins
             // over the default home content. Snapshot the inputs we are about
@@ -381,7 +400,32 @@ class SearchViewModel(
     }
 
     fun clearAllAndSearch() {
+        if (searchOnly) {
+            resetToIdle()
+            return
+        }
         runSearch(SearchCriteria(), recordHistory = false)
+    }
+
+    /**
+     * 1.3.0 root Search tab: clear the query/filters/results and return to the
+     * docked bottom input state. Used by the back gesture / clear-all actions.
+     */
+    fun resetToIdle() {
+        generation++
+        searchJob?.cancel()
+        searchJob = null
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        suggestionJob?.cancel()
+        suggestionJob = null
+        _state.value = SearchUiState(
+            fieldText = "",
+            criteria = SearchCriteria(),
+            items = emptyList(),
+            isLoading = false,
+            isDefaultFeed = false,
+        )
     }
 
     fun selectHistory(entry: SearchHistoryEntry) {
@@ -394,6 +438,7 @@ class SearchViewModel(
 
     fun retryInitial() {
         val snapshot = _state.value
+        if (searchOnly && snapshot.criteria.isDefault) return
         if (isRoot && snapshot.criteria.isDefault) {
             if (_recommendation.value.mode == RecommendationMode.ACTIVE) {
                 refreshRecommendations()
@@ -512,8 +557,16 @@ class SearchViewModel(
         val now = System.currentTimeMillis()
         val last = lastRecommendationRefreshAtMs
         if (last != null && now - last < RECOMMENDATION_REFRESH_COOLDOWN_MS) {
-            // Inside the 3-minute window: ask first. No request is sent and the
-            // timestamp is only updated when the user confirms.
+            // Inside the 3-minute window (the second refresh click) the dialog
+            // is the only warning; there is no persistent banner. If the user
+            // chose "don't remind me again" (or disabled it in Settings), the
+            // refresh proceeds directly instead of showing the dialog.
+            if (!prefs.recommendRefreshPromptEnabled.value) {
+                _recommendationRefreshConfirmation.value = false
+                lastRecommendationRefreshAtMs = now
+                startManualRecommendationRefresh(settings)
+                return
+            }
             _recommendationRefreshConfirmation.value = true
             return
         }
@@ -528,8 +581,9 @@ class SearchViewModel(
      * required only after a fresh 3 minutes. Never sends a request while a
      * generation/refresh is already running.
      */
-    fun confirmRecommendationRefresh() {
+    fun confirmRecommendationRefresh(dontAskAgain: Boolean = false) {
         _recommendationRefreshConfirmation.value = false
+        if (dontAskAgain) prefs.setRecommendRefreshPromptEnabled(false)
         if (!isRoot) return
         val settings = prefs.recommendSettings.value
         if (!settings.enabled || !repository.auth.value.isLoggedIn) {
@@ -622,7 +676,7 @@ class SearchViewModel(
      * changed, so an ordinary tab switch does not restart generation.
      */
     fun onHomeResumed() {
-        if (!isRoot) return
+        if (!isRoot || searchOnly) return
         if (!_state.value.criteria.isDefault) return
         val settings = prefs.recommendSettings.value
         val loggedIn = repository.auth.value.isLoggedIn
@@ -1226,6 +1280,12 @@ class SearchViewModel(
      * Tag-search pages (initialCriteria != null) keep the ordinary behaviour.
      */
     private fun runSearch(criteria: SearchCriteria, recordHistory: Boolean) {
+        if (searchOnly && criteria.isDefault) {
+            // Root Search tab: clearing all conditions returns to the docked
+            // bottom search-ready state instead of loading a home feed.
+            resetToIdle()
+            return
+        }
         if (isRoot && criteria.isDefault) {
             // Clearing the keyword on an already-default home only needs the
             // visible field cleared; the home content itself must stay intact.
@@ -1270,7 +1330,7 @@ class SearchViewModel(
             return
         }
 
-        if (isRoot && !scopedCriteria.isDefault) {
+        if (isRoot && !searchOnly && !scopedCriteria.isDefault) {
             // Leaving the home content for a real search: cancel recommendation
             // work so a late result cannot replace these search results.
             leaveHomeForSearch()

@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -57,6 +58,7 @@ import com.ehgallery.app.data.net.diagnostic.GuestHttp
 import com.ehgallery.app.data.net.diagnostic.NetworkDiagnostic
 import com.ehgallery.app.data.update.UpdateState
 import com.ehgallery.app.ui.favorites.FavoritesRoute
+import com.ehgallery.app.ui.gallery.CardFavoriteProvider
 import com.ehgallery.app.ui.gallery.GalleryDetailRoute
 import com.ehgallery.app.ui.history.HistoryRoute
 import com.ehgallery.app.ui.login.LoginRoute
@@ -81,6 +83,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 object Routes {
+    const val MAIN = "main"
+    const val HOME = "home"
     const val SEARCH = "search"
     const val FAVORITES = "favorites"
     const val HISTORY = "history"
@@ -96,20 +100,6 @@ object Routes {
     fun tagSearch(tag: String) = "tag_search?tag=${Uri.encode(tag)}"
     fun uploaderSearch(uploader: String) = "uploader_search?uploader=${Uri.encode(uploader)}"
 }
-
-private data class TabSpec(
-    val route: String,
-    val label: String,
-    val icon: ImageVector,
-    val selectedIcon: ImageVector,
-)
-
-private val tabs = listOf(
-    TabSpec(Routes.SEARCH, "搜索", Icons.Outlined.Search, Icons.Rounded.Search),
-    TabSpec(Routes.FAVORITES, "收藏", Icons.Outlined.FavoriteBorder, Icons.Rounded.Favorite),
-    TabSpec(Routes.HISTORY, "历史与下载", Icons.Outlined.History, Icons.Outlined.History),
-    TabSpec(Routes.SETTINGS, "设置", Icons.Outlined.Settings, Icons.Outlined.Settings),
-)
 
 @Composable
 fun AppRoot(container: AppContainer) {
@@ -189,6 +179,50 @@ fun AppRoot(container: AppContainer) {
     var pendingNetworkDiagnostic by rememberSaveable(stateSaver = NetworkDiagnosticSaver) {
         mutableStateOf<NetworkDiagnostic?>(null)
     }
+
+    // 1.3.0 bottom-tab pager state. selectedTab is hoisted so pushed pages that
+    // still show the bottom bar (tag search / uploader homepage) can switch back
+    // into the main pager through the same controller.
+    var selectedTab by rememberSaveable { mutableStateOf(Routes.HOME) }
+    var searchFocusRequest by rememberSaveable { mutableIntStateOf(0) }
+    var searchResetRequest by rememberSaveable { mutableIntStateOf(0) }
+    var settingsResetRequest by rememberSaveable { mutableIntStateOf(0) }
+
+    fun popToMainIfNeeded() {
+        if (navController.currentDestination?.route != Routes.MAIN) {
+            val popped = navController.popBackStack(Routes.MAIN, inclusive = false)
+            if (!popped) {
+                navController.navigate(Routes.MAIN) { launchSingleTop = true }
+            }
+        }
+    }
+
+    // Bottom bar tap / Home search button / History "去搜索": explicit tab
+    // selection. Search gets an auto-focus request (docked bottom input);
+    // Settings always returns to its root page.
+    val selectTab: (String) -> Unit = { tab ->
+        if (tab == Routes.SEARCH) searchFocusRequest++
+        if (tab == Routes.SETTINGS) settingsResetRequest++
+        selectedTab = tab
+        popToMainIfNeeded()
+    }
+
+    // A horizontal swipe settle: keep the selected tab in sync without the
+    // tap-only auto-focus request. Swiping into Settings lands on its root.
+    // Home's search button / History "去搜索": explicitly start a fresh search
+    // (reset any previous results and dock the bottom input with auto-focus).
+    // A normal bottom Search tab tap preserves existing results (state memory).
+    val openSearchNew: () -> Unit = {
+        searchResetRequest++
+        searchFocusRequest++
+        selectedTab = Routes.SEARCH
+        popToMainIfNeeded()
+    }
+
+    val onPagerTabSelected: (String) -> Unit = { tab ->
+        selectedTab = tab
+        if (tab == Routes.SETTINGS) settingsResetRequest++
+    }
     // Key of an update dialog the user explicitly closed while the manager kept
     // the underlying state (ReadyToInstall "稍后", permission / installer
     // prompts). Suppresses an immediate re-open of the very same dialog.
@@ -196,22 +230,11 @@ fun AppRoot(container: AppContainer) {
     val seenAnnouncementVersion by prefs.lastSeenAnnouncementVersion.collectAsStateWithLifecycle()
 
     val openSettingsRoot: () -> Unit = {
-        // Same landing as the bottom "设置" tab: pop back to the settings root
-        // when it is already on the stack, otherwise switch to the tab with
-        // saveState / restoreState. A restored stack deeper than the tab root
-        // is collapsed back to the root.
-        if (!navController.popBackStack(Routes.SETTINGS, inclusive = false)) {
-            navController.navigate(Routes.SETTINGS) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = true
-            }
-            if (navController.currentDestination?.route != Routes.SETTINGS) {
-                navController.popBackStack(Routes.SETTINGS, inclusive = false)
-            }
-        }
+        // Startup network problem → SettingsRoute handles initialNetworkDiagnostic
+        // and opens the network page. Do not bump settingsResetRequest here so
+        // that landing page is not overridden by a reset-to-root effect.
+        selectedTab = Routes.SETTINGS
+        popToMainIfNeeded()
     }
 
     // Queue advancement. Each stage either shows its dialog (and stays put until
@@ -266,32 +289,42 @@ fun AppRoot(container: AppContainer) {
         seenAnnouncementVersion != BuildConfig.VERSION_NAME
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // 1.3.0: one global card-favorite host. Every GalleryListCard in any
+        // screen automatically gets the bottom-right heart + shared sheet.
+        CardFavoriteProvider(
+            repository = repository,
+            onRequireLogin = { navController.navigate(Routes.LOGIN) },
+        ) {
         NavHost(
             navController = navController,
-            startDestination = Routes.SEARCH,
+            startDestination = Routes.MAIN,
             modifier = Modifier.fillMaxSize(),
         ) {
-            composable(Routes.SEARCH) {
-                TopLevelScaffold(navController, Routes.SEARCH) { padding ->
-                    SearchRoute(
-                        repository = repository,
-                        prefs = prefs,
-                        onOpenGallery = { item ->
-                            navController.navigate(Routes.gallery(item.gid, item.token))
-                        },
-                        onOpenLogin = { navController.navigate(Routes.LOGIN) },
-                        onOpenSettings = {
-                            navController.navigate(Routes.SETTINGS) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        modifier = Modifier.padding(padding),
-                    )
-                }
+            composable(Routes.MAIN) {
+                MainTabsHost(
+                    repository = repository,
+                    prefs = prefs,
+                    updateManager = updateManager,
+                    selectedTab = selectedTab,
+                    onTabSelected = selectTab,
+                    onPagerTabSelected = onPagerTabSelected,
+                    searchFocusRequest = searchFocusRequest,
+                    searchResetRequest = searchResetRequest,
+                    onOpenSearchNew = openSearchNew,
+                    settingsResetRequest = settingsResetRequest,
+                    pendingNetworkDiagnostic = pendingNetworkDiagnostic,
+                    onDiagnosticConsumed = { pendingNetworkDiagnostic = null },
+                    onOpenGallery = { item ->
+                        navController.navigate(Routes.gallery(item.gid, item.token))
+                    },
+                    onOpenLogin = { navController.navigate(Routes.LOGIN) },
+                    onOpenReader = { readerGid, readerToken, page ->
+                        navController.navigate(Routes.reader(readerGid, readerToken, page))
+                    },
+                    onOpenOfflineReader = { galleryGid, galleryToken, page ->
+                        navController.navigate(Routes.reader(galleryGid, galleryToken, page, offline = true))
+                    },
+                )
             }
             composable(
                 route = Routes.TAG_SEARCH_PATTERN,
@@ -300,9 +333,9 @@ fun AppRoot(container: AppContainer) {
                 ),
             ) { entry ->
                 val tag = entry.arguments?.getString("tag").orEmpty()
-                TopLevelScaffold(
-                    navController = navController,
-                    currentRoute = Routes.SEARCH,
+                TabScaffold(
+                    selectedRoute = Routes.SEARCH,
+                    onTabSelected = selectTab,
                 ) { padding ->
                     SearchRoute(
                         repository = repository,
@@ -311,31 +344,10 @@ fun AppRoot(container: AppContainer) {
                             navController.navigate(Routes.gallery(item.gid, item.token))
                         },
                         onOpenLogin = { navController.navigate(Routes.LOGIN) },
-                        onOpenSettings = {
-                            navController.navigate(Routes.SETTINGS) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onOpenSettings = { selectTab(Routes.SETTINGS) },
                         modifier = Modifier.padding(padding),
                         initialCriteria = SearchCriteria(tags = listOf(tag)),
                         onBack = { navController.popBackStack() },
-                    )
-                }
-            }
-            composable(Routes.FAVORITES) {
-                TopLevelScaffold(navController, Routes.FAVORITES) { padding ->
-                    FavoritesRoute(
-                        repository = repository,
-                        prefs = prefs,
-                        onOpenGallery = { item ->
-                            navController.navigate(Routes.gallery(item.gid, item.token))
-                        },
-                        onOpenLogin = { navController.navigate(Routes.LOGIN) },
-                        modifier = Modifier.padding(padding),
                     )
                 }
             }
@@ -346,9 +358,9 @@ fun AppRoot(container: AppContainer) {
                 ),
             ) { entry ->
                 val uploader = entry.arguments?.getString("uploader").orEmpty()
-                TopLevelScaffold(
-                    navController = navController,
-                    currentRoute = Routes.SEARCH,
+                TabScaffold(
+                    selectedRoute = Routes.SEARCH,
+                    onTabSelected = selectTab,
                 ) { padding ->
                     SearchRoute(
                         repository = repository,
@@ -357,58 +369,11 @@ fun AppRoot(container: AppContainer) {
                             navController.navigate(Routes.gallery(item.gid, item.token))
                         },
                         onOpenLogin = { navController.navigate(Routes.LOGIN) },
-                        onOpenSettings = {
-                            navController.navigate(Routes.SETTINGS) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onOpenSettings = { selectTab(Routes.SETTINGS) },
                         modifier = Modifier.padding(padding),
                         initialCriteria = SearchCriteria(uploader = uploader),
                         onBack = { navController.popBackStack() },
                         uploaderPage = uploader,
-                    )
-                }
-            }
-            composable(Routes.HISTORY) {
-                TopLevelScaffold(navController, Routes.HISTORY) { padding ->
-                    HistoryRoute(
-                        repository = repository,
-                        prefs = prefs,
-                        onOpenGallery = { gid, token ->
-                            navController.navigate(Routes.gallery(gid, token))
-                        },
-                        onOpenOfflineReader = { gid, token, page ->
-                            navController.navigate(Routes.reader(gid, token, page, offline = true))
-                        },
-                        onOpenSearch = {
-                            // Always reveal the root search page, dropping any
-                            // gallery/tag-search pages above it. The one-shot
-                            // pending search (History "search again") is consumed
-                            // by the root Search screen. A saved tab stack must not
-                            // be restored here, or "search again" could land back
-                            // on the gallery or tag page that was open before.
-                            if (!navController.popBackStack(Routes.SEARCH, inclusive = false)) {
-                                navController.navigate(Routes.SEARCH) { launchSingleTop = true }
-                            }
-                        },
-                        modifier = Modifier.padding(padding),
-                    )
-                }
-            }
-            composable(Routes.SETTINGS) {
-                TopLevelScaffold(navController, Routes.SETTINGS) { padding ->
-                    SettingsRoute(
-                        repository = repository,
-                        prefs = prefs,
-                        onOpenLogin = { navController.navigate(Routes.LOGIN) },
-                        updateManager = updateManager,
-                        initialNetworkDiagnostic = pendingNetworkDiagnostic,
-                        onDiagnosticConsumed = { pendingNetworkDiagnostic = null },
-                        modifier = Modifier.padding(padding),
                     )
                 }
             }
@@ -492,6 +457,7 @@ fun AppRoot(container: AppContainer) {
                     },
                 )
             }
+        }
         }
 
         // Splash overlay on top of the already-composed shell. It fades out
@@ -585,75 +551,4 @@ fun AppRoot(container: AppContainer) {
             )
         }
     }
-}
-
-@Composable
-private fun TopLevelScaffold(
-    navController: NavHostController,
-    currentRoute: String,
-    content: @Composable (PaddingValues) -> Unit,
-) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            Column {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                )
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    tonalElevation = 0.dp,
-                ) {
-                    tabs.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                // Every tab click lands on that tab's root.
-                                // First pop back to the tab route when it is
-                                // already somewhere in the back stack (this is
-                                // what fixes 收藏 → 画廊 → 标签 → 收藏 Tab).
-                                if (navController.popBackStack(tab.route, inclusive = false)) {
-                                    return@NavigationBarItem
-                                }
-                                if (selected) return@NavigationBarItem
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                                // A restored tab stack may be deeper than its
-                                // root (for example favorites → gallery →
-                                // tag_search). A tab click must never leave the
-                                // user on such a saved child page.
-                                if (navController.currentDestination?.route != tab.route) {
-                                    navController.popBackStack(tab.route, inclusive = false)
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                    contentDescription = tab.label,
-                                )
-                            },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        )
-                    }
-                }
-            }
-        },
-        content = content,
-    )
 }

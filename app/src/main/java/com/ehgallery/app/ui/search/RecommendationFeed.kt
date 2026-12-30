@@ -64,6 +64,7 @@ import com.ehgallery.app.data.dedupe.DedupeVisibilityPlanner
 import com.ehgallery.app.data.model.GalleryItem
 import com.ehgallery.app.data.recommendation.RecommendationBatch
 import com.ehgallery.app.data.recommendation.RecommendedGallery
+import com.ehgallery.app.ui.components.BackToTopButton
 import com.ehgallery.app.ui.components.EmptyState
 import com.ehgallery.app.ui.components.ErrorState
 import com.ehgallery.app.ui.components.GalleryListCard
@@ -543,9 +544,10 @@ private fun RecommendationList(
             }
     }
 
+    Box(modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -612,6 +614,11 @@ private fun RecommendationList(
                 )
             }
         }
+    }
+    BackToTopButton(
+        listState = listState,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+    )
     }
 
     val activeDialogGroup = dialogGroup
@@ -777,33 +784,6 @@ private fun RecommendationHeader(
                     TextButton(onClick = onUndoNotInterested) {
                         Text("撤销“不感兴趣”", style = MaterialTheme.typography.labelMedium)
                     }
-                }
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .padding(top = 1.dp)
-                            .size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "请勿频繁刷新：推荐生成会读取收藏页并搜索多个标签，刷新太快可能触发站点临时封禁（建议间隔数分钟以上）。",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f),
-                    )
                 }
             }
             RatingFilterRow(minRating = state.minRating, onSelect = onSelectMinRating)

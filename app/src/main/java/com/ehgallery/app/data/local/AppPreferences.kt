@@ -94,6 +94,18 @@ class AppPreferences(context: Context) {
      */
     val searchChineseOnlyByDefault: StateFlow<Boolean> = _searchChineseOnlyByDefault.asStateFlow()
 
+    private val _recommendRefreshPromptEnabled =
+        MutableStateFlow(prefs.getBoolean(KEY_RECOMMEND_REFRESH_PROMPT_ENABLED, true))
+
+    /**
+     * 1.3.0: "刷新提醒" (key `recommend_refresh_prompt_enabled`, default true).
+     * When enabled, a second recommendation refresh within 3 minutes shows a
+     * confirmation prompt; the prompt's "以后不再提示" checkbox and the switch in
+     * 设置 → 推荐 both write this flag. When disabled, refreshes are immediate.
+     */
+    val recommendRefreshPromptEnabled: StateFlow<Boolean> =
+        _recommendRefreshPromptEnabled.asStateFlow()
+
     private val _displayName = MutableStateFlow(prefs.getString(KEY_DISPLAY_NAME, null))
     val displayName: StateFlow<String?> = _displayName.asStateFlow()
 
@@ -175,6 +187,11 @@ class AppPreferences(context: Context) {
     fun setSearchChineseOnlyByDefault(enabled: Boolean) {
         _searchChineseOnlyByDefault.value = enabled
         prefs.edit().putBoolean(KEY_SEARCH_CHINESE_ONLY_DEFAULT, enabled).apply()
+    }
+
+    fun setRecommendRefreshPromptEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_RECOMMEND_REFRESH_PROMPT_ENABLED, enabled).apply()
+        _recommendRefreshPromptEnabled.value = enabled
     }
 
     /**
@@ -335,6 +352,7 @@ class AppPreferences(context: Context) {
         const val KEY_RECOMMEND_SAMPLE_SIZE = "recommend_sample_size"
         const val KEY_RECOMMEND_SAMPLING_MODE = "recommend_sampling_mode"
         const val KEY_RECOMMEND_INTRO_DISMISSED = "recommend_intro_dismissed"
+        const val KEY_RECOMMEND_REFRESH_PROMPT_ENABLED = "recommend_refresh_prompt_enabled"
         const val KEY_KNOWN_FAVORITED_GIDS = "known_favorited_gids"
         const val KEY_SEARCH_CHINESE_ONLY_DEFAULT = "search_chinese_only_default"
         const val MIN_RECOMMEND_MIN_RATING = 0
