@@ -537,6 +537,8 @@ APK 核对：
 
 ## 51. **1.3.0 正式发布（2026-12-31，v1.3.0，已推送 GitHub 并创建 Release）**
 
+> 状态说明：本次首次发布已于北京时间 2026-12-31 06:15 撤回为 draft（Release ID `504577432`，`draft=true`，匿名 `releases/tags/v1.3.0` 返回 404，`releases/latest` 回到 `v1.2.2`）；tag `v1.3.0` 当时仍在旧提交 `666c13b`。最终修订与重发见 §53、§54；本节保留为历史记录。
+
 - 发布提交：`666c13bc8c7ffdf28ab421252e9c70651b084029`（Release 1.3.0: home tab and swipe navigation, EH hot/toplists, search redesign, local search and favorites）；标签 `v1.3.0`（轻量标签）已推送到 `origin`。
 - GitHub Release：`v1.3.0` / `EH Acg v1.3.0`，Release ID `504577432`，非草稿/非预发布，`releases/latest` 已返回 `v1.3.0`；页面 https://github.com/AngelinaSLiliya/eh-acg/releases/tag/v1.3.0 。`published_at=2026-12-30T22:09:38Z`（北京时间 2026-12-31 06:09:38）。Release 正文取自 `docs/release-notes-1.3.0.md`（3,432 字符），最终 API 读取与本地一致。
 - Release 资产（GitHub API 上传，随后通过公开 `browser_download_url` 重新下载核对；远端 digest、字节数与本地一致）：
@@ -558,3 +560,22 @@ APK 核对：
   - `update.json` 资产已替换：旧 asset id `974351685`、689 字节、digest `sha256:a2b3e5b8e151e830c92e0b681a5f2ddb452640b53358a956ff9aa741b7059b02`；新 asset id `974365142`、602 字节、digest `sha256:cd132314e6a30a839e81f006d76fa2f3a6cbc24b0344b881d10365f2966eaaba`。本项取代 §51 中该资产的旧摘要。
   - APK（asset id `974350531`，14,655,591 字节，digest `sha256:d7d095ca5df5fa9d622b9566cfc1d8abccc16cade84be04103f9b20d966eb370`）与 `SHA256SUMS.txt`（asset id `974351751`，91 字节，digest `sha256:23d73324e0b722bae0ff707bd558a8c73da1b3913e6a83a612f67ec17d353cd9`）未变、未重新上传，无需重建 APK。
 - 在线复核：`releases/latest` 仍为 `v1.3.0`；公开下载 `update.json` 为 602 字节、SHA-256 与 GitHub digest 一致，JSON 的 `versionName=1.3.0`、`versionCode=16`、`tag=v1.3.0`、APK sha256/size 正确；Release 正文已无 3 条调试修复表述。资产仍只有 APK、`update.json`、`SHA256SUMS.txt`，无 debug 包。
+
+## 53. **1.3.0 撤回后修订：设置合并为「关于与其他」与最终构建（2026-12-31，待重新发布）**
+
+- 背景与授权：首次发布（§51）后用户紧急撤回并继续修改；用户确认最终以当前 1.3.0 为准，完成校验后重新发布 git。核对远端：`origin/main=30e2198e1d8320c10809b657e109bb030df157d0`，tag `v1.3.0` 仍指向 `666c13bc8c7ffdf28ab421252e9c70651b084029`，匿名 `releases/latest=v1.2.2`，旧 Release（ID `504577432`）为 draft。
+- 本轮源码修订（相对 `30e2198`）：
+  - 设置根页将原先独立的「历史版本」「关于与更新」「关于与免责声明」「反馈与建议」四个入口合并为「关于与其他」；页内依次为检查更新（只显示版本/状态与操作）、历史版本入口、关于/免责声明、反馈与建议（反馈为页内区块，不是独立子页）。外观与主题、阅读、推荐、搜索、网络与连接诊断、存储保持独立。
+  - 返回逻辑：「关于与其他」返回/系统返回回设置根页；从历史版本页返回回「关于与其他」；底栏点击/滑入 Settings 重置到根页；远程新版本仍可动态合成条目并在历史版本页展开。
+  - 1.3.0 更新摘要/notes、更新公告小字、README、验收清单与发布说明统一为「设置 → 关于与其他 → 历史版本」；摘要/notes 准确列出四个旧入口；`UpdateHistoryTest` 增加「关于与其他」关键词断言。
+  - 发布元数据：`release/update.json`（同时同步 `dist/update.json`）的 notes 增加设置入口合并说明并更新 APK sha256/size；`release/SHA256SUMS.txt` 更新为新 APK 校验值。
+- 独立只读复审（`settings-merge-review`）：未发现高/中等级代码回归；已修正验收清单“反馈独立子页”的错误预期、旧入口数量/名称口径与 `android-studio-run-test.md` 的旧称「关于与更新」。反馈页滚动位置保留、同 versionName 仅递增 versionCode 的远程条目边界为已知低风险，未在本轮改动。
+- 最终构建（2026-12-31，`.analysis/eh-1.3.0-rerelease-final-build.log`）：`.\gradlew.bat --no-daemon --offline --console=plain :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug` → **BUILD SUCCESSFUL（1m38s）**，102 tasks（23 executed / 79 up-to-date）。环境：JDK 17、项目 SDK `.tools/android-sdk`、`ANDROID_USER_HOME=C:\Users\AOC\.android`（使用新 debug 密钥）、Gradle 8.11.1。
+- 测试：**333 项 = 328 通过 + 5 项 `LiveSiteTest` 跳过，0 失败**；lint：**0 Error / 33 Warning / 5 Info**（均为既有依赖版本/弃用图标/常量等提示）。
+- 最终制品（发布前本地）：
+  - `release/EH-Acg-1.3.0-release.apk` = `dist/EH Acg-1.3.0-release.apk`：14,655,591 字节，SHA-256 `3070622E27286E72A0EA0756A981509B61C974BC5017BC24FB33CEF38933F828`；`com.ehgallery.app` / versionCode 16 / versionName 1.3.0；签名证书 `cf346f26dbd9a929e6ec908abe4f4ba69c193d63d83ea7b4a36e8c109ff847be`（正式签名，与旧 1.3.0/1.2.2 相同）。APK dex 已确认含「关于与其他」与新公告路径，不含旧「详细更新见：设置 → 历史版本」。
+  - `dist/EH Acg-1.3.0-debug.apk`：21,729,687 字节，SHA-256 `BDACCB8C7492D3174A85412DA33B8E8EDBB4011DC9C1F75A4A833D1D374B2EBA`；debug 证书 `ec38eafe9660285f5340559a709373e8e6a746385bac486dd1ce47410a7731a6`（新调试密钥，与旧手机 debug `3be4ffca…` 不同，不能覆盖；release 不受影响）。
+  - `release/update.json` = `dist/update.json`：728 字节，SHA-256 `6cee14f55d8d189273e4c0908852fd765609a75019116478c7fbd8cb36b772ed`；`versionName=1.3.0`、`versionCode=16`、`tag=v1.3.0`、APK sha256/size 与最终 APK 一致。
+  - `release/SHA256SUMS.txt` = `dist/SHA256SUMS.txt`：91 字节，SHA-256 `b9caadb57e3f6413606ab4e619e05d97f686a7db44ff2862b0dcc26d078f016f`。
+  - 发布正文：`docs/release-notes-1.3.0.md`，3,285 字符 / 7,811 字节，SHA-256 `8a313579841d6be745c84d481f8eff0e8e40f2885887743e609c07f27512f3b4`。
+- 旧撤回版制品已备份到 `.analysis/old-dist/before-1.3.0-rerelease-20261231/`（旧 release SHA-256 `d7d095ca…b370`、旧 debug `C08D1DD3…B4C9`、旧 update.json 602 字节）。最终 commit/tag 与 GitHub Release 重发结果见 §54。

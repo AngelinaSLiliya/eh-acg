@@ -139,7 +139,7 @@ fun NetworkProblemDialog(
  * "发现新版本" prompt for [UpdateState.Available]. Shows the short update
  * summary (release notes truncated to [UPDATE_NOTES_MAX_CHARS] characters),
  * the APK size when known and the verification/install hint. The long
- * "更新来源" explanation is only kept as a one-line source in 设置 → 关于与更新.
+ * "更新来源" explanation is only kept as a one-line source in 设置 → 关于与其他 → 检查更新.
  */
 @Composable
 fun UpdateAvailableDialog(

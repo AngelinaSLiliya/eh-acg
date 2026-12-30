@@ -31,7 +31,7 @@ private const val FALLBACK_SUMMARY = "本次更新包含若干体验优化与问
  *
  * 1.3.0: the dialog shows only the current release's concise summary from
  * [UpdateHistoryEntry.summary]; the detailed bullet notes live in
- * 设置 → 历史版本 and the title area points the user there.
+ * 设置 → 关于与其他 → 历史版本 and the title area points the user there.
  */
 @Composable
 fun WhatsNewDialog(onDismiss: () -> Unit) {
@@ -58,7 +58,7 @@ fun WhatsNewDialog(onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "详细更新见：设置 → 历史版本",
+                    text = "详细更新见：设置 → 关于与其他 → 历史版本",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

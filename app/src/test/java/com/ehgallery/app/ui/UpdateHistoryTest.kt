@@ -40,12 +40,12 @@ class UpdateHistoryTest {
         val entry = UpdateHistory.entries.first()
         val summary = entry.summary.joinToString("\n")
         val notes = entry.notes.joinToString("\n")
-        listOf("主页", "EH热门", "EH排行", "搜索", "回顶部", "心形", "刷新提醒", "历史版本", "折叠").forEach { keyword ->
+        listOf("主页", "EH热门", "EH排行", "搜索", "回顶部", "心形", "刷新提醒", "历史版本", "关于与其他", "折叠").forEach { keyword ->
             assertTrue("1.3.0 summary should mention $keyword", summary.contains(keyword))
         }
         listOf(
             "主页", "EH热门", "EH排行", "Popular", "Toplists", "10 条", "回顶部",
-            "刷新提醒", "以后不再提示", "心形", "折叠", "当前版本", "历史版本",
+            "刷新提醒", "以后不再提示", "心形", "折叠", "当前版本", "历史版本", "关于与其他",
         ).forEach { keyword ->
             assertTrue("1.3.0 notes should mention $keyword", notes.contains(keyword))
         }

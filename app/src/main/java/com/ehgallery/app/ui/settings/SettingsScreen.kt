@@ -45,8 +45,6 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Feedback
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Login
@@ -190,14 +188,10 @@ fun SettingsRoute(
     // Root vs. in-place sub-page. Stored as the enum name (String) so it
     // survives process death without relying on enum saveability.
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.ROOT.name) }
-    // 1.3.0: version requested from 关于与更新 when opening 历史版本; null means
+    // 1.3.0: version requested from 关于与其他 when opening 历史版本; null means
     // "no explicit target" and the current version is expanded by default.
     var updateHistoryTarget by rememberSaveable { mutableStateOf<String?>(null) }
     val page = SettingsPage.entries.firstOrNull { it.name == pageName } ?: SettingsPage.ROOT
-    val openRoot: () -> Unit = {
-        pageName = SettingsPage.ROOT.name
-        updateHistoryTarget = null
-    }
     val openPage: (SettingsPage) -> Unit = {
         updateHistoryTarget = null
         pageName = it.name
@@ -206,7 +200,15 @@ fun SettingsRoute(
         updateHistoryTarget = version
         pageName = SettingsPage.UPDATE_HISTORY.name
     }
-    BackHandler(enabled = page != SettingsPage.ROOT, onBack = openRoot)
+    val navigateBack: () -> Unit = {
+        updateHistoryTarget = null
+        pageName = if (page == SettingsPage.UPDATE_HISTORY) {
+            SettingsPage.ABOUT_OTHER.name
+        } else {
+            SettingsPage.ROOT.name
+        }
+    }
+    BackHandler(enabled = page != SettingsPage.ROOT, onBack = navigateBack)
 
     // 1.3.0: bottom-tab tap / swipe into Settings lands on the root page.
     // Skip while a startup network diagnostic is being handed in (that effect
@@ -255,7 +257,7 @@ fun SettingsRoute(
     val downloadBytes = downloads.values.sumOf { it.bytes }
     val downloadingCount = downloads.values.count { it.isActive }
     val currentVersion = BuildConfig.VERSION_NAME.substringBefore("-debug")
-    // 1.3.0: when 关于与更新 opens a version newer than the statically bundled
+    // 1.3.0: when 关于与其他 opens a version newer than the statically bundled
     // history (a release discovered from GitHub), synthesize its detailed entry
     // from the release notes so the 历史版本 page can expand it.
     val historyReleaseEntry: UpdateHistoryEntry? = run {
@@ -313,9 +315,9 @@ fun SettingsRoute(
             key(page) {
                 if (page == SettingsPage.UPDATE_HISTORY) {
                     // 1.3.0: a dedicated LazyColumn so the accordion can scroll to
-                    // the version requested from 关于与更新.
+                    // the version requested from 关于与其他.
                     Column(modifier = Modifier.fillMaxSize()) {
-                        SettingsHeader(title = page.title, onBack = openRoot)
+                        SettingsHeader(title = page.title, onBack = navigateBack)
                         UpdateHistoryContent(
                             currentVersion = currentVersion,
                             initialExpandedVersion = updateHistoryTarget,
@@ -324,7 +326,7 @@ fun SettingsRoute(
                         )
                     }
                 } else {
-                    SettingsSubPage(title = page.title, onBack = openRoot) {
+                    SettingsSubPage(title = page.title, onBack = navigateBack) {
                         when (page) {
                             SettingsPage.APPEARANCE -> AppearanceSection(
                                 themeMode = themeMode,
@@ -371,14 +373,16 @@ fun SettingsRoute(
                                 onClearCache = vm::clearImageCache,
                                 onClearDownloads = { showClearDownloadsDialog = true },
                             )
-                            SettingsPage.UPDATE -> UpdateSection(
-                                updateManager = updateManager,
-                                state = updateState,
-                                currentVersion = currentVersion,
-                                onOpenVersionHistory = openVersionHistory,
-                            )
-                            SettingsPage.ABOUT -> AboutSection()
-                            SettingsPage.FEEDBACK -> FeedbackSection(diagnostics = diagnostics.result)
+                            SettingsPage.ABOUT_OTHER -> SettingsSections {
+                                UpdateSection(
+                                    updateManager = updateManager,
+                                    state = updateState,
+                                    currentVersion = currentVersion,
+                                    onOpenVersionHistory = openVersionHistory,
+                                )
+                                AboutSection()
+                                FeedbackSection(diagnostics = diagnostics.result)
+                            }
                             SettingsPage.UPDATE_HISTORY, SettingsPage.ROOT -> Unit
                         }
                     }
@@ -476,10 +480,8 @@ private enum class SettingsPage {
     RECOMMEND,
     NETWORK,
     STORAGE,
+    ABOUT_OTHER,
     UPDATE_HISTORY,
-    UPDATE,
-    ABOUT,
-    FEEDBACK,
 }
 
 private val SettingsPage.title: String
@@ -491,10 +493,8 @@ private val SettingsPage.title: String
         SettingsPage.RECOMMEND -> "推荐"
         SettingsPage.NETWORK -> "网络与连接诊断"
         SettingsPage.STORAGE -> "存储"
+        SettingsPage.ABOUT_OTHER -> "关于与其他"
         SettingsPage.UPDATE_HISTORY -> "历史版本"
-        SettingsPage.UPDATE -> "关于与更新"
-        SettingsPage.ABOUT -> "关于与免责声明"
-        SettingsPage.FEEDBACK -> "反馈与建议"
     }
 
 /** One tappable row on the settings root: icon + title + current-state summary + chevron. */
@@ -577,28 +577,10 @@ private fun SettingsRootPage(
             summary = "本地下载 $downloadCount 个 · ${formatBytes(downloadBytes)}",
         ),
         SettingsNavItem(
-            page = SettingsPage.UPDATE_HISTORY,
-            title = "历史版本",
-            icon = Icons.Outlined.History,
-            summary = "当前版本 v$currentVersion · 历史版本",
-        ),
-        SettingsNavItem(
-            page = SettingsPage.UPDATE,
-            title = "关于与更新",
-            icon = Icons.Outlined.Update,
-            summary = "当前版本 v$currentVersion · ${updateStateSummary(updateState)}",
-        ),
-        SettingsNavItem(
-            page = SettingsPage.ABOUT,
-            title = "关于与免责声明",
+            page = SettingsPage.ABOUT_OTHER,
+            title = "关于与其他",
             icon = Icons.Outlined.Info,
-            summary = "$appName · 版本 ${BuildConfig.VERSION_NAME}",
-        ),
-        SettingsNavItem(
-            page = SettingsPage.FEEDBACK,
-            title = "反馈与建议",
-            icon = Icons.Outlined.Feedback,
-            summary = "GitHub Issues · Bug / 功能建议",
+            summary = "$appName · 当前版本 v$currentVersion · ${updateStateSummary(updateState)}",
         ),
     )
     Column(modifier = Modifier.fillMaxSize()) {
@@ -720,6 +702,16 @@ private fun SettingsSubPage(
             }
         }
     }
+}
+
+/** Stacks several settings cards inside one merged sub-page. */
+@Composable
+private fun SettingsSections(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        content = content,
+    )
 }
 
 /**
@@ -2194,7 +2186,7 @@ private fun formatBytes(bytes: Long): String {
     return String.format(java.util.Locale.US, "%.2f GB", mb / 1024.0)
 }
 
-/** One-line update status used as the summary of the root "关于与更新" row. */
+/** One-line update status used as part of the "关于与其他" root summary. */
 private fun updateStateSummary(state: UpdateState): String = when (state) {
     UpdateState.Idle, UpdateState.Disabled -> "检查更新"
     is UpdateState.Checking -> "正在检查…"
@@ -2232,13 +2224,13 @@ private fun UpdateSection(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    SettingsSection(title = "关于与更新", icon = Icons.Outlined.Update) {
-        // 1.3.0: show only version information and status here; tapping a version
-        // opens 历史版本 with that version expanded. Release notes/summaries are
-        // never rendered on this page any more.
+    SettingsSection(title = "检查更新", icon = Icons.Outlined.Update) {
+        // 1.3.0: 历史版本 now lives inside 关于与其他. Tapping this row opens the
+        // accordion with the current version expanded; detailed notes are never
+        // rendered inline here.
         UpdateVersionRow(
-            title = "当前版本 v$currentVersion",
-            subtitle = "点击查看该版本的详细更新",
+            title = "历史版本",
+            subtitle = "当前版本 v$currentVersion · 查看各版本更新说明",
             onClick = { onOpenVersionHistory(currentVersion) },
         )
         Spacer(Modifier.height(3.dp))
@@ -2487,9 +2479,9 @@ private fun UpdateSection(
 }
 
 /**
- * A purely informational, tappable version row on 关于与更新. Tapping it opens
- * 设置 → 历史版本 with that version expanded; no release notes or summary text
- * is rendered here (1.3.0).
+ * A purely informational, tappable version row on 关于与其他 → 检查更新. Tapping
+ * it opens 设置 → 关于与其他 → 历史版本 with that version expanded; no release
+ * notes or summary text is rendered here (1.3.0).
  */
 @Composable
 private fun UpdateVersionRow(
@@ -2534,13 +2526,13 @@ private fun UpdateVersionRow(
 }
 
 /**
- * 设置 → 历史版本 (1.3.0): newest-first accordion list.
+ * 设置 → 关于与其他 → 历史版本 (1.3.0): newest-first accordion list.
  *
  * - The current version (derived from BuildConfig.VERSION_NAME without "-debug")
  *   is expanded by default; every other row starts collapsed.
  * - At most one row is expanded at a time: opening another version collapses the
  *   previous one, and tapping the expanded row collapses it.
- * - [initialExpandedVersion] is the version requested from 关于与更新. When it
+ * - [initialExpandedVersion] is the version requested from 关于与其他. When it
  *   exists in [UpdateHistory.entries] that row is expanded and scrolled to the
  *   top; otherwise the default (current version) applies.
  *

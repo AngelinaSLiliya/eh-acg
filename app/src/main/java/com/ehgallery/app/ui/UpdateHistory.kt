@@ -6,7 +6,7 @@ import com.ehgallery.app.BuildConfig
  * One release in the in-app update history.
  *
  * [notes] are the detailed, user-facing bullet points shown when the entry is
- * expanded in 设置 → 历史版本 (no dates and no icons are shown). [summary] is a
+ * expanded in 设置 → 关于与其他 → 历史版本 (no dates and no icons are shown). [summary] is a
  * short set of lines for the first-launch "更新公告" dialog; it is only required
  * for the current release and defaults to empty for older entries.
  */
@@ -17,7 +17,7 @@ data class UpdateHistoryEntry(
 )
 
 /**
- * User-facing release notes shown in 设置 → 历史版本, newest first.
+ * User-facing release notes shown in 设置 → 关于与其他 → 历史版本, newest first.
  *
  * The current version is not stored here: the UI derives it from
  * `BuildConfig.VERSION_NAME.substringBefore("-debug")` and marks the matching
@@ -34,7 +34,7 @@ object UpdateHistory {
                 "搜索页改版：搜索框初始在底部并自动弹出输入法，搜索后上移；返回清空回主页，标签 / 上传者页保持旧版顶部搜索。",
                 "收藏 / 历史 / 下载支持右上角本地搜索与一键回顶部（主页、搜索同样支持）；画廊卡片新增收藏心形按钮，详情相似推荐 10 条。",
                 "推荐刷新提醒默认隐藏，3 分钟内重复刷新才弹窗，可勾选“以后不再提示”，并可在 设置 → 推荐 重新开启「刷新提醒」。",
-                "更新历史改为折叠列表，更新公告只显示当前版本概括，详细更新见 设置 → 历史版本；关于与更新页只显示版本，点开可看详情。",
+                "更新历史改为折叠列表，并将「历史版本」「关于与更新」「关于与免责声明」「反馈与建议」合并到「关于与其他」；更新公告只显示当前版本概括，详细更新见 设置 → 关于与其他 → 历史版本。",
             ),
             notes = listOf(
                 "底栏新增「主页」：底部导航顺序改为 主页 / 搜索 / 收藏 / 历史 / 设置；原“历史与下载”在底栏简写为“历史”，页内标题仍为“历史与下载”。底栏支持左右滑动切换，带跟手与吸附动画；切换后保留各页浏览状态，设置根页同样支持左右滑动。",
@@ -44,8 +44,9 @@ object UpdateHistory {
                 "详情页相似推荐调整为 10 条。",
                 "推荐刷新提醒：默认不再常驻显示刷新警告卡片；第一次点击刷新直接执行，3 分钟内第二次点击刷新会弹窗提醒，可在弹窗中勾选“以后不再提示”。设置 → 推荐 新增“刷新提醒”开关（默认开启），关闭后不再弹出，可随时重新开启；推荐说明保留精简的限流提示。",
                 "画廊卡片收藏：画廊卡片右下角新增收藏心形按钮，点击可直接打开收藏面板，不再需要先进入详情页。",
-                "更新体验：更新历史改为可折叠的手风琴列表，折叠时只显示版本号（及“当前版本”标记）与展开/收起箭头；当前版本默认展开、其余默认收起，同一时间只展开一个版本。更新公告仅显示当前版本概括，并在标题区域提示“详细更新见：设置 → 历史版本”；关于与更新页只显示版本号与更新状态，点击当前版本或新版本可打开历史版本页并直接展开对应条目。",
-                "其他：修正并保持 1.2.2 的详情页、阅读器、推荐权重、去重与反馈等既有能力；如遇问题可通过 设置 → 反馈与建议 反馈。",
+                "更新体验：更新历史改为可折叠的手风琴列表，折叠时只显示版本号（及“当前版本”标记）与展开/收起箭头；当前版本默认展开、其余默认收起，同一时间只展开一个版本。更新公告仅显示当前版本概括，并在标题区域提示“详细更新见：设置 → 关于与其他 → 历史版本”；「关于与其他」页合并了检查更新、历史版本、关于/免责声明与反馈，进入该页后可查看更新状态或打开历史版本页并直接展开对应条目。",
+                "设置入口精简：设置根页移除独立的「历史版本」「关于与更新」「关于与免责声明」「反馈与建议」入口，合并为「关于与其他」；该页包含检查更新、历史版本、关于/免责声明和反馈。外观、阅读、推荐、搜索、网络与连接诊断、存储等其他设置项保持不变。",
+                "其他：修正并保持 1.2.2 的详情页、阅读器、推荐权重、去重与反馈等既有能力；如遇问题可通过 设置 → 关于与其他 → 反馈与建议 反馈。",
             ),
         ),
         UpdateHistoryEntry(
@@ -169,7 +170,7 @@ object UpdateHistory {
 
     /**
      * Accordion default: expand the explicitly requested version (used when
-     * 关于与更新 opens the history page for the current or a target version) when
+     * 关于与其他 opens the history page for the current or a target version) when
      * it exists in [entries]; otherwise expand the current version when it has an
      * entry. Returns null when nothing matches (all rows collapsed).
      */
@@ -194,7 +195,7 @@ object UpdateHistory {
     /**
      * 1.3.0: turns a remote release's `notes` (plain text from update.json or
      * Markdown from the GitHub Release body) into detailed bullet lines for
-     * the 历史版本 page. Used when 关于与更新 opens a version that is newer than
+     * the 历史版本 page. Used when 关于与其他 opens a version that is newer than
      * the statically bundled history entries (e.g. an available v1.3.1).
      */
     fun releaseNotesLines(notes: String): List<String> {
