@@ -534,3 +534,16 @@ APK 核对：
 - 修复前旧 1.3.0 制品备份在工作区 `.analysis/old-dist/before-1.3.0-ui-fixes-20261231/`。
 - **签名**：旧 debug APK/手机旧 debug 的证书为 `3be4ffca…`；当前 `~/.android/debug.keystore` 已重新生成为 `ec38eafe…`，旧调试私钥全盘未找到。新 debug 不能覆盖旧 debug，首次安装需先卸载旧 debug（debug 数据会清；release 签名未变，可直接升级）。临时验证包 `com.ehgallery.app.debugnext` 测试后已卸载，手机上的旧 debug 未卸载。
 - 真机：Xiaomi 25019PNF3C（Android 17 / API 37，`83caacf`）。Android Studio 点 Run 的完整闭环仍未验证；1.3.0 仍未 commit / push / 发布。
+
+## 51. **1.3.0 正式发布（2026-12-31，v1.3.0，已推送 GitHub 并创建 Release）**
+
+- 发布提交：`666c13bc8c7ffdf28ab421252e9c70651b084029`（Release 1.3.0: home tab and swipe navigation, EH hot/toplists, search redesign, local search and favorites）；标签 `v1.3.0`（轻量标签）已推送到 `origin`。
+- GitHub Release：`v1.3.0` / `EH Acg v1.3.0`，Release ID `504577432`，非草稿/非预发布，`releases/latest` 已返回 `v1.3.0`；页面 https://github.com/AngelinaSLiliya/eh-acg/releases/tag/v1.3.0 。`published_at=2026-12-30T22:09:38Z`（北京时间 2026-12-31 06:09:38）。Release 正文取自 `docs/release-notes-1.3.0.md`（3,432 字符），最终 API 读取与本地一致。
+- Release 资产（GitHub API 上传，随后通过公开 `browser_download_url` 重新下载核对；远端 digest、字节数与本地一致）：
+  - `EH-Acg-1.3.0-release.apk` — 14,655,591 字节；GitHub digest `sha256:d7d095ca5df5fa9d622b9566cfc1d8abccc16cade84be04103f9b20d966eb370`；asset id `974350531`；包名 `com.ehgallery.app`、versionCode 16 / versionName 1.3.0、正式签名 `cf346f26…f847be`。
+  - `update.json` — 689 字节；digest `sha256:a2b3e5b8e151e830c92e0b681a5f2ddb452640b53358a956ff9aa741b7059b02`；asset id `974351685`；`versionName=1.3.0`、`versionCode=16`、`tag=v1.3.0`、`apkAsset=EH-Acg-1.3.0-release.apk`、`sha256`/`size` 与 APK 一致。
+  - `SHA256SUMS.txt` — 91 字节；digest `sha256:23d73324e0b722bae0ff707bd558a8c73da1b3913e6a83a612f67ec17d353cd9`；asset id `974351751`；内容为 `D7D095CA5DF5FA9D622B9566CFC1D8ABCCC16CADE84BE04103F9B20D966EB370  EH-Acg-1.3.0-release.apk`。
+- 仅上传以上 3 个资产；release APK 复制到 `release/EH-Acg-1.3.0-release.apk`（gitignore，不提交），debug APK 未上传。本地 `release/` 与 `dist/` 的 `update.json`、`SHA256SUMS.txt` 已同步为 1.3.0；`dist/EH Acg-1.3.0-release.apk` 与 `dist/EH Acg-1.3.0-debug.apk` 为最终构建。
+- 提交前最终构建/测试：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug`（`--no-daemon --offline`）BUILD SUCCESSFUL（1m37s）；**333 项 = 328 通过 + 5 项 `LiveSiteTest` 跳过，0 失败**；lint **0 Error / 33 Warning / 5 Info**。
+- README、`docs/release-notes-1.3.0.md`、`docs/1.3.0-local-test-checklist.md`、`docs/android-studio-run-test.md` 已同步为已发布状态；Release 正文只保留面向用户的更新内容、已知边界与发布资产，不含内部调试/QA 记录。§49、§50 中的“未 commit / 未推包”为历史构建状态，以本节为准。
+- 遗留验证说明（未在公开 Release 中展开）：EH 热门 / 排行未在当前环境做真实线上抓取验证；最终版“先搜索一次、再滑出/滑回”真机自动化重放受旧版 uiautomator 异常影响未完成（相关单测与编译通过）。用户已确认推包；如果收到相关反馈，按 1.3.1 修复。
