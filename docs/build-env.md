@@ -547,3 +547,14 @@ APK 核对：
 - 提交前最终构建/测试：`:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:lintDebug`（`--no-daemon --offline`）BUILD SUCCESSFUL（1m37s）；**333 项 = 328 通过 + 5 项 `LiveSiteTest` 跳过，0 失败**；lint **0 Error / 33 Warning / 5 Info**。
 - README、`docs/release-notes-1.3.0.md`、`docs/1.3.0-local-test-checklist.md`、`docs/android-studio-run-test.md` 已同步为已发布状态；Release 正文只保留面向用户的更新内容、已知边界与发布资产，不含内部调试/QA 记录。§49、§50 中的“未 commit / 未推包”为历史构建状态，以本节为准。
 - 遗留验证说明（未在公开 Release 中展开）：EH 热门 / 排行未在当前环境做真实线上抓取验证；最终版“先搜索一次、再滑出/滑回”真机自动化重放受旧版 uiautomator 异常影响未完成（相关单测与编译通过）。用户已确认推包；如果收到相关反馈，按 1.3.1 修复。
+
+## 52. **1.3.0 更新摘要修订（2026-12-31，移除调试阶段 bug 修复条目）**
+
+- 用户要求：debug 版本修复的 bug 不写入 1.3.0 更新摘要，公开摘要与 Release 正文只保留功能变更。应用内 `UpdateHistory` 的 1.3.0 summary / notes 原本未写这 3 条修复，因此未改源码、未重建 APK。
+- 代码/文档提交：`34f47696e33d362c262f4ca589d78e9f97e2dee6`（Remove debug-fix notes from v1.3.0 update summary），已推送 `origin/main`；标签 `v1.3.0` 仍指向 `666c13bc8c7ffdf28ab421252e9c70651b084029`，未移动。
+- 修改文件：`release/update.json` 删除 notes 末尾“；修复搜索回车误切页、滑动后底栏不同步与相似推荐消失等问题”；`docs/release-notes-1.3.0.md` 删除 3 条调试修复 bullet（底栏同步、输入法/切页竞争、相似推荐消失）；`dist/update.json` 本地同步。
+- GitHub Release 同步（Release ID `504577432`，页面 https://github.com/AngelinaSLiliya/eh-acg/releases/tag/v1.3.0 ）：
+  - Release 正文更新为修订版（3,177 字符），匿名 API 回读与本地一致；`updated_at=2026-12-30T22:12:47Z`（北京时间 2026-12-31 06:12:47），`published_at`、tag、Release ID 不变。
+  - `update.json` 资产已替换：旧 asset id `974351685`、689 字节、digest `sha256:a2b3e5b8e151e830c92e0b681a5f2ddb452640b53358a956ff9aa741b7059b02`；新 asset id `974365142`、602 字节、digest `sha256:cd132314e6a30a839e81f006d76fa2f3a6cbc24b0344b881d10365f2966eaaba`。本项取代 §51 中该资产的旧摘要。
+  - APK（asset id `974350531`，14,655,591 字节，digest `sha256:d7d095ca5df5fa9d622b9566cfc1d8abccc16cade84be04103f9b20d966eb370`）与 `SHA256SUMS.txt`（asset id `974351751`，91 字节，digest `sha256:23d73324e0b722bae0ff707bd558a8c73da1b3913e6a83a612f67ec17d353cd9`）未变、未重新上传，无需重建 APK。
+- 在线复核：`releases/latest` 仍为 `v1.3.0`；公开下载 `update.json` 为 602 字节、SHA-256 与 GitHub digest 一致，JSON 的 `versionName=1.3.0`、`versionCode=16`、`tag=v1.3.0`、APK sha256/size 正确；Release 正文已无 3 条调试修复表述。资产仍只有 APK、`update.json`、`SHA256SUMS.txt`，无 debug 包。
