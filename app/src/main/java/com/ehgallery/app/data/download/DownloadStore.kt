@@ -26,6 +26,10 @@ data class DownloadMeta(
     /** Zero-based page index -> file name inside `pages/`. */
     val pageFiles: Map<Int, String> = emptyMap(),
     val updatedAt: Long = 0L,
+    /** True for a local-only import (copy of files selected through SAF). */
+    val imported: Boolean = false,
+    /** Stable identity used to skip re-importing the same folder/archive/images. */
+    val importKey: String = "",
 )
 
 enum class DownloadStatus {
@@ -63,6 +67,10 @@ data class GalleryDownloadState(
     val thumbUrl: String = "",
     /** Millisecond timestamp of the latest state/meta change (used for sorting). */
     val updatedAt: Long = 0L,
+    /** True for a local-only import; clicking always opens the offline reader. */
+    val imported: Boolean = false,
+    /** Local first page used as the download-list cover for imported items. */
+    val localCoverPath: String? = null,
 ) {
     val key: String get() = downloadKey(gid, token)
     val fraction: Float

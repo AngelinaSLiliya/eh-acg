@@ -43,6 +43,19 @@ import java.io.File
  *   and is never offered or auto-downloaded.
  * - **Version decision**: [VersionCompare.isNewerRelease] — versionCode first,
  *   semantic version name fallback.
+ * - **Version routing**: a release whose `minFromVersionCode` is above the
+ *   installed versionCode is never offered as a direct update. When that
+ *   release is the latest one, the manager asks
+ *   [GitHubUpdateClient.fetchEligibleRelease] for the highest directly
+ *   reachable intermediate release, caches that selected release (while also
+ *   keeping the raw latest release for 304 re-evaluation) and runs the normal
+ *   [handleRelease] flow (skip / auto-download / notify) with it. If no
+ *   intermediate release qualifies, a manual check reports a NOT_FOUND error
+ *   and a startup check stays silent. An unrestricted latest release (gate 0 or
+ *   at/below the installed versionCode), and a retry after routing to a cached
+ *   intermediate release, never query the release list. Once the app upgrades
+ *   to that intermediate release, a 304 for the unchanged latest release
+ *   offers the newly reachable latest directly.
  * - **Auto-download**: off by default ([UpdatePreferences.autoDownload] =
  *   false). When enabled, a newly found (non-skipped) release starts
  *   downloading immediately; installation still goes through the system
@@ -225,97 +238,17 @@ class UpdateManager(
                 when (val result = client.fetchLatest(config, etag = prefs.etag)) {
                     is GitHubReleaseResult.UpToDate -> {
                         if (!result.etag.isNullOrBlank()) prefs.etag = result.etag
-                        val cached = UpdateReleaseCodec.decode(prefs.cachedReleaseJson)
-                        if (cached != null) {
-                            handleRelease(cached, manual, now)
-                        } else {
-                            _state.value = UpdateState.UpToDate(checkedAtMs = now, manual = manual)
-                            UpdateCheckResult.UpToDate
-                        }
+                        handleCachedRelease(manual, now)
                     }
                     is GitHubReleaseResult.Update -> {
                         prefs.etag = result.etag
+                        prefs.cachedLatestReleaseJson = UpdateReleaseCodec.encode(result.release)
                         prefs.cachedReleaseJson = UpdateReleaseCodec.encode(result.release)
-                        handleRelease(result.release, manual, now)
+                        handleFetchedRelease(result.release, manual, now)
                     }
-                    is GitHubReleaseResult.RateLimited -> {
-                        val retryAfterMs = result.retryAfterMs
-                            .coerceAtLeast(RateLimitHeaders.MIN_BACKOFF_MS)
-                        prefs.rateLimitedUntilMs = now + retryAfterMs
-                        val message = "GitHub 访问受限，请稍后再试。"
-                        if (manual) {
-                            _state.value = UpdateState.Error(
-                                kind = UpdateErrorKind.RATE_LIMITED,
-                                message = message,
-                                release = currentRelease,
-                                manual = true,
-                                retryAfterMs = retryAfterMs,
-                            )
-                            UpdateCheckResult.Failed(
-                                kind = UpdateErrorKind.RATE_LIMITED,
-                                message = message,
-                                retryAfterMs = retryAfterMs,
-                                silent = false,
-                            )
-                        } else {
-                            _state.value = UpdateState.Idle
-                            UpdateCheckResult.Failed(
-                                kind = UpdateErrorKind.RATE_LIMITED,
-                                message = message,
-                                retryAfterMs = retryAfterMs,
-                                silent = true,
-                            )
-                        }
-                    }
-                    is GitHubReleaseResult.NotFound -> {
-                        val message = result.message?.takeIf { it.isNotBlank() }
-                            ?: "未找到可用发布。"
-                        if (manual) {
-                            _state.value = UpdateState.Error(
-                                kind = UpdateErrorKind.NOT_FOUND,
-                                message = message,
-                                release = currentRelease,
-                                manual = true,
-                            )
-                            UpdateCheckResult.Failed(
-                                kind = UpdateErrorKind.NOT_FOUND,
-                                message = message,
-                                silent = false,
-                            )
-                        } else {
-                            _state.value = UpdateState.Idle
-                            UpdateCheckResult.Failed(
-                                kind = UpdateErrorKind.NOT_FOUND,
-                                message = message,
-                                silent = true,
-                            )
-                        }
-                    }
-                    is GitHubReleaseResult.NetworkError -> {
-                        val message = result.message.ifBlank {
-                            "无法连接 GitHub，请检查网络或 VPN 设置。"
-                        }
-                        if (manual) {
-                            _state.value = UpdateState.Error(
-                                kind = UpdateErrorKind.NETWORK,
-                                message = message,
-                                release = currentRelease,
-                                manual = true,
-                            )
-                            UpdateCheckResult.Failed(
-                                kind = UpdateErrorKind.NETWORK,
-                                message = message,
-                                silent = false,
-                            )
-                        } else {
-                            _state.value = UpdateState.Idle
-                            UpdateCheckResult.Failed(
-                                kind = UpdateErrorKind.NETWORK,
-                                message = message,
-                                silent = true,
-                            )
-                        }
-                    }
+                    is GitHubReleaseResult.RateLimited -> handleFetchFailure(result, manual, now)
+                    is GitHubReleaseResult.NotFound -> handleFetchFailure(result, manual, now)
+                    is GitHubReleaseResult.NetworkError -> handleFetchFailure(result, manual, now)
                 }
             } catch (e: CancellationException) {
                 // A cancelled check must not leave a spinner behind.
@@ -540,6 +473,195 @@ class UpdateManager(
     private fun isStartupCheckDue(now: Long): Boolean {
         val last = prefs.lastCheckMs
         return last <= 0L || now - last >= STARTUP_CHECK_INTERVAL_MS
+    }
+
+    /**
+     * Re-evaluates the ETag cache after a 304. The raw latest response is kept
+     * separately from the release selected for this client:
+     *
+     * - The latest release is newer and directly reachable (e.g. the app has
+     *   since upgraded to the previously cached intermediate release): offer
+     *   the latest release without querying the release list.
+     * - The latest release is still gated for this client: offer the cached
+     *   intermediate selection when it is still eligible, otherwise route
+     *   again. The gated latest itself is never offered.
+     * - The latest release is not newer: behave as before ([UpdateState.UpToDate]).
+     *
+     * Older preference files only have [UpdatePreferences.cachedReleaseJson];
+     * it is treated as both the latest and the selection, preserving the old
+     * behavior (including routing when it turns out to be gated).
+     */
+    private suspend fun handleCachedRelease(
+        manual: Boolean,
+        now: Long,
+    ): UpdateCheckResult {
+        val cachedLatest = UpdateReleaseCodec.decode(prefs.cachedLatestReleaseJson)
+        val cachedSelected = UpdateReleaseCodec.decode(prefs.cachedReleaseJson)
+        if (cachedLatest == null && cachedSelected == null) {
+            _state.value = UpdateState.UpToDate(checkedAtMs = now, manual = manual)
+            return UpdateCheckResult.UpToDate
+        }
+        val latest = cachedLatest ?: cachedSelected!!
+        val selected = cachedSelected ?: latest
+        if (cachedLatest == null) {
+            // Migrate a legacy cache: before routing existed, the cached
+            // release was always the raw latest response.
+            prefs.cachedLatestReleaseJson = UpdateReleaseCodec.encode(latest)
+        }
+
+        val latestIsNewer = VersionCompare.isNewerRelease(
+            latest,
+            currentVersionName,
+            currentVersionCode,
+        )
+        if (latestIsNewer && !UpdateRouting.isDirectlyReachable(latest, currentVersionCode)) {
+            if (selected != latest &&
+                UpdateRouting.isEligibleRelease(selected, currentVersionName, currentVersionCode)
+            ) {
+                return handleRelease(selected, manual, now)
+            }
+            return routeToEligibleRelease(manual, now)
+        }
+        if (latestIsNewer) {
+            // The previously gated latest is now directly reachable (typically
+            // right after upgrading to the cached intermediate release). Keep
+            // the effective selection in sync and offer it.
+            prefs.cachedReleaseJson = UpdateReleaseCodec.encode(latest)
+        }
+        return handleRelease(latest, manual, now)
+    }
+
+    /**
+     * Handles a release obtained from a fresh `releases/latest` response. When
+     * it is newer than the running app but its
+     * `minFromVersionCode` gate is above the installed versionCode, the
+     * release itself is never offered: the highest directly reachable
+     * intermediate release is requested from the release list instead and,
+     * when found, cached (while the `releases/latest` ETag is kept) and passed
+     * through the normal [handleRelease] flow (skip / auto-download / notify).
+     * If no candidate qualifies, a readable NOT_FOUND failure is reported
+     * (silent for startup checks); the gated latest stays out of the UI.
+     */
+    private suspend fun handleFetchedRelease(
+        release: UpdateRelease,
+        manual: Boolean,
+        now: Long,
+    ): UpdateCheckResult {
+        val gated = VersionCompare.isNewerRelease(release, currentVersionName, currentVersionCode) &&
+            !UpdateRouting.isDirectlyReachable(release, currentVersionCode)
+        if (!gated) return handleRelease(release, manual, now)
+        return routeToEligibleRelease(manual, now)
+    }
+
+    /**
+     * Queries the release list for the highest directly reachable intermediate
+     * release. On success the selected release replaces
+     * [UpdatePreferences.cachedReleaseJson] (the latest ETag and
+     * [UpdatePreferences.cachedLatestReleaseJson] stay untouched) and runs
+     * through the normal [handleRelease] flow so skip / auto-download / notify
+     * all use it. A missing candidate is reported as a readable NOT_FOUND.
+     */
+    private suspend fun routeToEligibleRelease(
+        manual: Boolean,
+        now: Long,
+    ): UpdateCheckResult {
+        return when (
+            val routed = client.fetchEligibleRelease(
+                config = config,
+                currentVersionCode = currentVersionCode,
+                currentVersionName = currentVersionName,
+            )
+        ) {
+            is GitHubReleaseResult.Update -> {
+                // Cache the release actually selected for this client. The
+                // ETag of the latest response is kept (it belongs to
+                // `releases/latest`), so a later 304 re-evaluates this
+                // intermediate release (or, once the app has upgraded, the raw
+                // latest) without another release-list query.
+                prefs.cachedReleaseJson = UpdateReleaseCodec.encode(routed.release)
+                handleRelease(routed.release, manual, now)
+            }
+            is GitHubReleaseResult.UpToDate -> failCheck(
+                kind = UpdateErrorKind.NOT_FOUND,
+                message = UPDATE_NO_ELIGIBLE_MESSAGE,
+                manual = manual,
+            )
+            is GitHubReleaseResult.RateLimited -> handleFetchFailure(routed, manual, now)
+            is GitHubReleaseResult.NotFound -> handleFetchFailure(routed, manual, now)
+            is GitHubReleaseResult.NetworkError -> handleFetchFailure(routed, manual, now)
+        }
+    }
+
+    /**
+     * Maps a failed GitHub query (latest or release-list routing) to state and
+     * result, keeping the existing semantics: rate limits persist their
+     * backoff, startup failures stay silent and manual failures are visible.
+     */
+    private fun handleFetchFailure(
+        result: GitHubReleaseResult,
+        manual: Boolean,
+        now: Long,
+    ): UpdateCheckResult = when (result) {
+        is GitHubReleaseResult.RateLimited -> {
+            val retryAfterMs = result.retryAfterMs
+                .coerceAtLeast(RateLimitHeaders.MIN_BACKOFF_MS)
+            prefs.rateLimitedUntilMs = now + retryAfterMs
+            failCheck(
+                kind = UpdateErrorKind.RATE_LIMITED,
+                message = "GitHub 访问受限，请稍后再试。",
+                manual = manual,
+                retryAfterMs = retryAfterMs,
+            )
+        }
+        is GitHubReleaseResult.NotFound -> failCheck(
+            kind = UpdateErrorKind.NOT_FOUND,
+            message = result.message?.takeIf { it.isNotBlank() } ?: "未找到可用发布。",
+            manual = manual,
+        )
+        is GitHubReleaseResult.NetworkError -> failCheck(
+            kind = UpdateErrorKind.NETWORK,
+            message = result.message.ifBlank { "无法连接 GitHub，请检查网络或 VPN 设置。" },
+            manual = manual,
+        )
+        // These branches are unreachable for a failed query; keep the mapping
+        // total and conservative.
+        is GitHubReleaseResult.UpToDate,
+        is GitHubReleaseResult.Update,
+        -> failCheck(
+            kind = UpdateErrorKind.NOT_FOUND,
+            message = UPDATE_NO_ELIGIBLE_MESSAGE,
+            manual = manual,
+        )
+    }
+
+    private fun failCheck(
+        kind: UpdateErrorKind,
+        message: String,
+        manual: Boolean,
+        retryAfterMs: Long? = null,
+    ): UpdateCheckResult {
+        if (manual) {
+            _state.value = UpdateState.Error(
+                kind = kind,
+                message = message,
+                release = currentRelease,
+                manual = true,
+                retryAfterMs = retryAfterMs,
+            )
+            return UpdateCheckResult.Failed(
+                kind = kind,
+                message = message,
+                retryAfterMs = retryAfterMs,
+                silent = false,
+            )
+        }
+        _state.value = UpdateState.Idle
+        return UpdateCheckResult.Failed(
+            kind = kind,
+            message = message,
+            retryAfterMs = retryAfterMs,
+            silent = true,
+        )
     }
 
     private fun handleRelease(

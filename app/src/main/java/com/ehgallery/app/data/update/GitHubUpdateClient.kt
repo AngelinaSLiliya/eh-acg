@@ -19,7 +19,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Result of one GitHub `releases/latest` query.
+ * Result of one GitHub release query (`releases/latest`, or the release-list
+ * query used for version routing).
  *
  * - [UpToDate]: HTTP 304 (ETag matched) — the cached release is still latest.
  * - [Update]: a usable non-draft, non-prerelease release with an APK asset.
@@ -65,6 +66,18 @@ sealed interface GitHubReleaseResult {
  * X-GitHub-Api-Version: 2022-11-28
  * If-None-Match: <etag>            (when a previous ETag is cached)
  * ```
+ *
+ * When the latest release is newer than the running app but its
+ * `update.json.minFromVersionCode` is above the installed `versionCode`, the
+ * manager asks [fetchEligibleRelease] for the highest directly reachable
+ * intermediate release:
+ *
+ * ```
+ * GET {apiBaseUrl}/repos/{owner}/{repo}/releases?per_page=30
+ * ```
+ *
+ * That list is only requested for a gated latest release; an unrestricted
+ * latest release keeps the original single-query HTTP sequence.
  *
  * A release's `update.json` asset (when present) supplies versionName /
  * versionCode / tag / apkAsset / sha256 / size / notes. When `update.json` is
@@ -156,6 +169,129 @@ class GitHubUpdateClient(
         if (dto.draft || dto.prerelease) {
             return GitHubReleaseResult.NotFound("当前最新发布为预发布版本，已跳过。")
         }
+        return when (val resolved = resolveRelease(dto)) {
+            is ReleaseResolution.Resolved -> GitHubReleaseResult.Update(resolved.release, etag)
+            is ReleaseResolution.Rejected -> GitHubReleaseResult.NotFound(resolved.message)
+        }
+    }
+
+    /**
+     * Finds the highest published release this client may jump to directly,
+     * for use only when the latest release is newer than the running app but
+     * gated by `minFromVersionCode`.
+     *
+     * Reads the release list (newest first) and resolves each published
+     * candidate. Unlike [fetchLatest], a routing candidate must carry a
+     * parseable `update.json` (so its gate is known), a usable APK asset and
+     * a valid SHA-256 (from `update.json` or the `SHA256SUMS` fallback).
+     * Draft/prerelease releases and candidates that cannot be fully resolved
+     * are skipped, never treated as reachable. The returned
+     * [GitHubReleaseResult.Update.etag] belongs to the list response and must
+     * not be persisted as the `releases/latest` ETag; the manager keeps using
+     * the latest release's ETag.
+     *
+     * Never throws except for coroutine cancellation.
+     */
+    suspend fun fetchEligibleRelease(
+        config: UpdateConfig,
+        currentVersionCode: Int,
+        currentVersionName: String,
+    ): GitHubReleaseResult {
+        val request = try {
+            Request.Builder()
+                .url(config.releasesUrl)
+                .header("User-Agent", userAgent)
+                .header("Accept", ACCEPT)
+                .header("X-GitHub-Api-Version", API_VERSION)
+                .get()
+                .build()
+        } catch (e: IllegalArgumentException) {
+            return GitHubReleaseResult.NetworkError("更新配置无效，无法构造 GitHub 请求。", e)
+        }
+
+        val call = httpClient.newCall(request)
+        return try {
+            val response = call.await()
+            val code = response.code
+            val responseEtag = response.header("ETag")
+            val retryAfter = response.header("Retry-After")
+            val rateLimitReset = response.header("X-RateLimit-Reset")
+            val rateLimitRemaining = response.header("X-RateLimit-Remaining")
+            val bodyText = response.use { it.body?.string().orEmpty() }
+            when {
+                code == 404 -> GitHubReleaseResult.NotFound(UPDATE_NO_ELIGIBLE_MESSAGE)
+                code == 403 || code == 429 -> GitHubReleaseResult.RateLimited(
+                    retryAfterMs = RateLimitHeaders.retryAfterMs(
+                        retryAfter = retryAfter,
+                        rateLimitResetEpochSeconds = rateLimitReset,
+                        rateLimitRemaining = rateLimitRemaining,
+                        nowMs = clock(),
+                    ),
+                )
+                code in 200..299 -> selectEligibleFrom(
+                    bodyText = bodyText,
+                    currentVersionCode = currentVersionCode,
+                    currentVersionName = currentVersionName,
+                    etag = responseEtag,
+                )
+                else -> GitHubReleaseResult.NetworkError("GitHub 服务返回错误（HTTP $code）。")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            GitHubReleaseResult.NetworkError("无法连接 GitHub，请检查网络或 VPN 设置。", e)
+        } catch (e: Throwable) {
+            GitHubReleaseResult.NetworkError("检查更新失败：${e.message ?: "未知错误"}", e)
+        }
+    }
+
+    /** Parses a release-list response and selects the highest eligible release. */
+    private suspend fun selectEligibleFrom(
+        bodyText: String,
+        currentVersionCode: Int,
+        currentVersionName: String,
+        etag: String?,
+    ): GitHubReleaseResult {
+        if (bodyText.isBlank()) {
+            return GitHubReleaseResult.NetworkError("GitHub 返回了空响应。")
+        }
+        val dtos = try {
+            json.decodeFromString<List<GitHubReleaseDto>>(bodyText)
+        } catch (e: Throwable) {
+            return GitHubReleaseResult.NetworkError("GitHub 返回了无法解析的数据。", e)
+        }
+        val candidates = ArrayList<UpdateRelease>()
+        for (dto in dtos) {
+            if (dto.draft || dto.prerelease) continue
+            val resolved = resolveRelease(
+                dto = dto,
+                requireManifest = true,
+                requireChecksum = true,
+            )
+            if (resolved is ReleaseResolution.Resolved) {
+                candidates += resolved.release
+            }
+        }
+        val selected = UpdateRouting.selectEligibleRelease(
+            candidates = candidates,
+            currentVersionName = currentVersionName,
+            currentVersionCode = currentVersionCode,
+        ) ?: return GitHubReleaseResult.NotFound(UPDATE_NO_ELIGIBLE_MESSAGE)
+        return GitHubReleaseResult.Update(selected, etag)
+    }
+
+    /**
+     * Resolves a release DTO to an [UpdateRelease] using `update.json` and the
+     * `SHA256SUMS` fallback exactly like the latest-release path. With
+     * [requireManifest] a missing/malformed manifest is a rejection (used for
+     * routing so an unknown gate is never treated as unrestricted); with
+     * [requireChecksum] a release without a valid SHA-256 is rejected too.
+     */
+    private suspend fun resolveRelease(
+        dto: GitHubReleaseDto,
+        requireManifest: Boolean = false,
+        requireChecksum: Boolean = false,
+    ): ReleaseResolution {
         val tag = dto.tagName.trim()
         val assets = dto.assets.map {
             ReleaseAsset(
@@ -176,21 +312,27 @@ class GitHubUpdateClient(
         val manifest = manifestAsset
             ?.let { fetchAssetText(it.downloadUrl) }
             ?.let { UpdateJsonParser.parse(it) }
+        if (requireManifest && manifest == null) {
+            return ReleaseResolution.Rejected("发布缺少可用的 update.json。")
+        }
         val preferredApk = manifest?.apkAsset?.trim()?.takeIf { it.isNotEmpty() }
         val apkAsset = selectApkAsset(assets, preferredApk)
-            ?: return GitHubReleaseResult.NotFound("发布中未找到可安装的 APK 文件。")
+            ?: return ReleaseResolution.Rejected("发布中未找到可安装的 APK 文件。")
 
         val manifestSha = manifest?.sha256?.let { Sha256.normalizeHex(it) }
         val sha256 = manifestSha ?: sumsAsset
             ?.let { fetchAssetText(it.downloadUrl) }
             ?.let { parseSha256Sums(it) }
             ?.let { lookupSha256(it, apkAsset.name) }
+        if (requireChecksum && sha256 == null) {
+            return ReleaseResolution.Rejected("发布缺少有效的 SHA-256 校验信息。")
+        }
 
         val rawVersionName = manifest?.versionName?.trim()?.takeIf { it.isNotEmpty() }
             ?: tag.removePrefix("v").removePrefix("V")
         val versionName = VersionCompare.normalizeVersionName(rawVersionName)
         if (versionName.isEmpty()) {
-            return GitHubReleaseResult.NotFound("发布版本信息无效。")
+            return ReleaseResolution.Rejected("发布版本信息无效。")
         }
         val versionCode = manifest?.versionCode?.takeIf { it > 0 } ?: 0
         val notes = manifest?.notes?.takeIf { it.isNotBlank() } ?: dto.body.orEmpty()
@@ -206,8 +348,9 @@ class GitHubUpdateClient(
             htmlUrl = dto.htmlUrl.orEmpty(),
             publishedAt = dto.publishedAt.orEmpty(),
             downloadUrl = apkAsset.downloadUrl,
+            minFromVersionCode = manifest?.minFromVersionCode ?: 0,
         )
-        return GitHubReleaseResult.Update(release, etag)
+        return ReleaseResolution.Resolved(release)
     }
 
     /**
@@ -323,3 +466,10 @@ private data class GitHubAssetDto(
     val size: Long = 0L,
     @SerialName("browser_download_url") val browserDownloadUrl: String = "",
 )
+
+/** Outcome of resolving one release DTO (latest or routing candidate). */
+private sealed interface ReleaseResolution {
+    data class Resolved(val release: UpdateRelease) : ReleaseResolution
+
+    data class Rejected(val message: String) : ReleaseResolution
+}

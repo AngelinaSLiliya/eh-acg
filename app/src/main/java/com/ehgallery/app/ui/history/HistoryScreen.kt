@@ -1,6 +1,8 @@
 package com.ehgallery.app.ui.history
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +35,10 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
@@ -43,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -83,6 +90,8 @@ import com.ehgallery.app.core.NetworkStatus
 import com.ehgallery.app.data.EhRepository
 import com.ehgallery.app.data.download.DownloadStatus
 import com.ehgallery.app.data.download.GalleryDownloadState
+import com.ehgallery.app.data.download.ImportProgress
+import com.ehgallery.app.data.download.LocalImportRules
 import com.ehgallery.app.data.local.AppPreferences
 import com.ehgallery.app.data.model.ReadingHistoryEntry
 import com.ehgallery.app.ui.components.BackToTopButton
@@ -91,6 +100,14 @@ import com.ehgallery.app.ui.components.EmptyState
 import com.ehgallery.app.ui.components.LocalGalleryFilter
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private val ARCHIVE_MIME_TYPES = arrayOf(
+    "application/zip",
+    "application/x-zip-compressed",
+    "application/x-cbz",
+    "application/vnd.comicbook+zip",
+    "application/octet-stream",
+)
 
 /**
  * Top-level "history & downloads" page with two segments: reading progress and
@@ -125,6 +142,7 @@ fun HistoryRoute(
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val readingSearch by vm.readingSearch.collectAsStateWithLifecycle()
     val downloadSearch by vm.downloadSearch.collectAsStateWithLifecycle()
+    val importState by vm.importState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -134,6 +152,23 @@ fun HistoryRoute(
     val downloadListState = rememberLazyListState()
     var pendingClearReading by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<GalleryDownloadState?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) vm.importFolder(treeUri)
+    }
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        vm.importImages(uris)
+    }
+    val archivePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        vm.importArchives(uris)
+    }
 
     // Newest activity first; an active job keeps bumping updatedAt as pages are
     // saved so it stays on top until the user cancels/finishes it.
@@ -202,9 +237,22 @@ fun HistoryRoute(
         }
     }
 
+    LaunchedEffect(importState.summary) {
+        val summary = importState.summary ?: return@LaunchedEffect
+        showMessage(LocalImportRules.importSummaryMessage(summary))
+        vm.clearImportSummary()
+    }
+
     // Same entry rule for reading records and downloaded items.
     val openEntry: (gid: Long, token: String, page: Int) -> Unit = { gid, token, page ->
         when {
+            gid < 0L -> {
+                if (vm.hasOfflineDownload(gid, token)) {
+                    onOpenOfflineReader(gid, token, page)
+                } else {
+                    showMessage("这是本地导入的下载，原文件已不存在")
+                }
+            }
             NetworkStatus.isOnline(context) -> onOpenGallery(gid, token)
             vm.hasOfflineDownload(gid, token) -> onOpenOfflineReader(gid, token, page)
             else -> showMessage("当前无网络，且该画廊没有本地下载")
@@ -236,6 +284,15 @@ fun HistoryRoute(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (selectedTab == 1 && !currentSearch.active) {
+                    IconButton(onClick = { showImportDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.FileDownload,
+                            contentDescription = "导入本地下载",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 if (!currentSearch.active) {
                     IconButton(
@@ -320,7 +377,7 @@ fun HistoryRoute(
                         },
                         onResume = { state -> vm.resumeDownload(state) },
                         onDelete = { state -> pendingDelete = state },
-                        onGoSearch = onOpenSearch,
+                        onImport = { showImportDialog = true },
                     )
                 }
             }
@@ -330,6 +387,31 @@ fun HistoryRoute(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+    }
+
+    if (showImportDialog) {
+        ImportSourceDialog(
+            onDismiss = { showImportDialog = false },
+            onPickFolder = {
+                showImportDialog = false
+                folderPicker.launch(null)
+            },
+            onPickImages = {
+                showImportDialog = false
+                imagePicker.launch(arrayOf("image/*"))
+            },
+            onPickArchives = {
+                showImportDialog = false
+                archivePicker.launch(ARCHIVE_MIME_TYPES)
+            },
+        )
+    }
+
+    if (importState.active) {
+        ImportProgressDialog(
+            progress = importState.progress,
+            onCancel = vm::cancelImport,
         )
     }
 
@@ -791,7 +873,7 @@ private fun DownloadsContent(
     onCancel: (GalleryDownloadState) -> Unit,
     onResume: (GalleryDownloadState) -> Unit,
     onDelete: (GalleryDownloadState) -> Unit,
-    onGoSearch: () -> Unit,
+    onImport: () -> Unit,
 ) {
     val searching = searchQuery.isNotBlank()
     when {
@@ -800,9 +882,9 @@ private fun DownloadsContent(
                 EmptyState(
                     icon = Icons.Outlined.Download,
                     title = "还没有本地下载",
-                    message = "在画廊详情页或阅读器右上角菜单点击“下载本地”后，会出现在这里",
-                    actionLabel = "去搜索",
-                    onAction = onGoSearch,
+                    message = "在画廊详情页或阅读器右上角菜单点击“下载本地”，或从 EHV / EhViewer 等应用导入已下载的图片文件夹或压缩包（会复制到应用内）",
+                    actionLabel = "导入本地下载",
+                    onAction = onImport,
                 )
             }
         }
@@ -827,9 +909,9 @@ private fun DownloadsContent(
                 EmptyState(
                     icon = Icons.Outlined.Download,
                     title = "还没有本地下载",
-                    message = "在画廊详情页或阅读器右上角菜单点击“下载本地”后，会出现在这里",
-                    actionLabel = "去搜索",
-                    onAction = onGoSearch,
+                    message = "在画廊详情页或阅读器右上角菜单点击“下载本地”，或从 EHV / EhViewer 等应用导入已下载的图片文件夹或压缩包（会复制到应用内）",
+                    actionLabel = "导入本地下载",
+                    onAction = onImport,
                 )
             }
         }
@@ -945,6 +1027,7 @@ private fun DownloadCard(
                     contentDescription = title,
                     modifier = Modifier.width(60.dp).height(84.dp),
                     shape = RoundedCornerShape(12.dp),
+                    localPath = state.localCoverPath,
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f).padding(top = 1.dp)) {
@@ -1037,7 +1120,7 @@ private fun DownloadCard(
                         Text("取消")
                     }
                 } else {
-                    if (!complete) {
+                    if (!complete && !state.imported) {
                         FilledTonalButton(
                             onClick = onResume,
                             modifier = Modifier.height(38.dp),
@@ -1077,7 +1160,15 @@ private fun DownloadCard(
 }
 
 /** Short status line for a download card, e.g. "正在下载 3 / 10 页". */
-private fun downloadStatusText(state: GalleryDownloadState): String = when (state.status) {
+private fun downloadStatusText(state: GalleryDownloadState): String {
+    if (state.imported) {
+        return if (state.downloadedPages > 0) {
+            "本地导入 · ${state.downloadedPages} 页"
+        } else {
+            "本地导入"
+        }
+    }
+    return when (state.status) {
     DownloadStatus.DOWNLOADING -> if (state.totalPages > 0) {
         "正在下载 ${state.downloadedPages} / ${state.totalPages} 页"
     } else {
@@ -1105,6 +1196,7 @@ private fun downloadStatusText(state: GalleryDownloadState): String = when (stat
     } else {
         "等待下载"
     }
+    }
 }
 
 @Composable
@@ -1115,11 +1207,16 @@ private fun DeleteDownloadDialog(
 ) {
     val title = state.displayTitle
     val sizePart = if (state.bytes > 0L) "，占用 ${formatBytes(state.bytes)}" else ""
-    val message = "将删除《$title》的本地下载（已保存 ${state.downloadedPages} 页$sizePart）。" +
-        "此操作不会影响站点收藏与阅读记录，且无法撤销。"
+    val message = if (state.imported) {
+        "将删除《$title》的应用内导入副本（已保存 ${state.downloadedPages} 页$sizePart）。" +
+            "原 EHV / 源目录文件不受影响，对应阅读记录会一并清除；此操作无法撤销。"
+    } else {
+        "将删除《$title》的本地下载（已保存 ${state.downloadedPages} 页$sizePart）。" +
+            "此操作不会影响站点收藏与阅读记录，且无法撤销。"
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("删除本地下载？") },
+        title = { Text(if (state.imported) "删除本地导入？" else "删除本地下载？") },
         text = { Text(message) },
         confirmButton = {
             TextButton(
@@ -1159,6 +1256,140 @@ private fun ClearHistoryDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("取消")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ImportSourceDialog(
+    onDismiss: () -> Unit,
+    onPickFolder: () -> Unit,
+    onPickImages: () -> Unit,
+    onPickArchives: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导入本地下载") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "导入会把图片复制到应用内存储，占用额外空间；不会修改或删除原文件。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ImportOptionButton(
+                    icon = Icons.Outlined.FolderOpen,
+                    title = "选择文件夹",
+                    description = "EHV / EhViewer 下载目录或普通图片文件夹；选根目录可一次导入多个画廊",
+                    onClick = onPickFolder,
+                )
+                ImportOptionButton(
+                    icon = Icons.Outlined.Image,
+                    title = "选择图片文件",
+                    description = "多选散图合并为一本，标题自动生成",
+                    onClick = onPickImages,
+                )
+                ImportOptionButton(
+                    icon = Icons.Outlined.FolderZip,
+                    title = "选择 ZIP / CBZ",
+                    description = "可多选压缩包；暂不支持 RAR / 7z / 加密压缩包",
+                    onClick = onPickArchives,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ImportOptionButton(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportProgressDialog(
+    progress: ImportProgress,
+    onCancel: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("正在导入本地下载") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "已处理 ${progress.processed} 本：导入 ${progress.imported} 本，跳过 ${progress.skipped} 本，失败 ${progress.failed} 个",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                val current = progress.currentTitle
+                if (current.isNotBlank()) {
+                    val detail = if (progress.currentPages > 0) {
+                        "正在复制：$current（${progress.currentPage}/${progress.currentPages} 页）"
+                    } else {
+                        current
+                    }
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+                Text(
+                    text = "导入会在后台复制图片；原文件不会被改动。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onCancel) {
+                Text("取消导入")
             }
         },
     )

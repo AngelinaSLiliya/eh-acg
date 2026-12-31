@@ -8,16 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure JVM checks for the 1.3.0 update-history content and its accordion rules.
+ * Pure JVM checks for the current update-history content and its accordion rules.
  * No Android/Robolectric dependency is needed here.
  */
 class UpdateHistoryTest {
     @Test
-    fun firstEntryIsTheCurrent130ReleaseWithSummaryAndNotes() {
+    fun firstEntryIsTheCurrent131ReleaseWithSummaryAndNotes() {
         val first = UpdateHistory.entries.first()
-        assertEquals("1.3.0", first.version)
-        assertTrue("1.3.0 summary must be present for the What's New dialog", first.summary.isNotEmpty())
-        assertTrue("1.3.0 detailed notes must be present for 历史版本", first.notes.isNotEmpty())
+        assertEquals("1.3.1", first.version)
+        assertTrue("1.3.1 summary must be present for the What's New dialog", first.summary.isNotEmpty())
+        assertTrue("1.3.1 detailed notes must be present for 历史版本", first.notes.isNotEmpty())
         assertTrue(first.summary.none { it.isBlank() })
         assertTrue(first.notes.none { it.isBlank() })
     }
@@ -25,10 +25,10 @@ class UpdateHistoryTest {
     @Test
     fun entriesAreNewestFirstAndOlderReleasesKeepNotesWithoutDialogSummary() {
         assertEquals(
-            listOf("1.3.0", "1.2.2", "1.2.1", "1.2.0", "1.1.2", "1.1", "1.0.7", "1.0.1 – 1.0.6", "1.0.0"),
+            listOf("1.3.1", "1.3.0", "1.2.2", "1.2.1", "1.2.0", "1.1.2", "1.1", "1.0.7", "1.0.1 – 1.0.6", "1.0.0"),
             UpdateHistory.entries.map { it.version },
         )
-        assertEquals("1.2.2", UpdateHistory.entries[1].version)
+        assertEquals("1.3.0", UpdateHistory.entries[1].version)
         UpdateHistory.entries.drop(1).forEach { entry ->
             assertTrue("${entry.version} must keep its detailed notes", entry.notes.isNotEmpty())
             assertTrue("${entry.version} is not the current dialog release", entry.summary.isEmpty())
@@ -36,18 +36,29 @@ class UpdateHistoryTest {
     }
 
     @Test
-    fun releaseContentCoversThe130Highlights() {
+    fun releaseContentCoversThe131HighlightsAndKeeps130Content() {
         val entry = UpdateHistory.entries.first()
         val summary = entry.summary.joinToString("\n")
         val notes = entry.notes.joinToString("\n")
-        listOf("主页", "EH热门", "EH排行", "搜索", "回顶部", "心形", "刷新提醒", "历史版本", "关于与其他", "折叠").forEach { keyword ->
-            assertTrue("1.3.0 summary should mention $keyword", summary.contains(keyword))
+        listOf(
+            "本地下载", "EHV", "散图", "ZIP/CBZ", "⭐", "社区建议", "Issue #1", "版本分流", "本地导入",
+        ).forEach { keyword ->
+            assertTrue("1.3.1 summary should mention $keyword", summary.contains(keyword))
         }
+        listOf(
+            "本地下载", "EHV", "散图", "ZIP / CBZ", "ComicInfo.xml", "minFromVersionCode",
+            "⭐", "GitHub Issues", "复制", "离线阅读", "不访问", "重复导入",
+        ).forEach { keyword ->
+            assertTrue("1.3.1 notes should mention $keyword", notes.contains(keyword))
+        }
+
+        val v130 = UpdateHistory.entries.first { it.version == "1.3.0" }
+        val notes130 = v130.notes.joinToString("\n")
         listOf(
             "主页", "EH热门", "EH排行", "Popular", "Toplists", "10 条", "回顶部",
             "刷新提醒", "以后不再提示", "心形", "折叠", "当前版本", "历史版本", "关于与其他",
         ).forEach { keyword ->
-            assertTrue("1.3.0 notes should mention $keyword", notes.contains(keyword))
+            assertTrue("1.3.0 notes should mention $keyword", notes130.contains(keyword))
         }
     }
 
@@ -63,9 +74,9 @@ class UpdateHistoryTest {
 
     @Test
     fun currentVersionStripsTheDebugSuffixFromBuildConfig() {
-        assertEquals("1.3.0", UpdateHistory.currentVersion())
-        assertEquals("1.3.0", UpdateHistory.currentVersion("1.3.0-debug"))
-        assertEquals("1.3.0", UpdateHistory.currentVersion("1.3.0"))
+        assertEquals("1.3.1", UpdateHistory.currentVersion())
+        assertEquals("1.3.1", UpdateHistory.currentVersion("1.3.1-debug"))
+        assertEquals("1.3.1", UpdateHistory.currentVersion("1.3.1"))
         assertEquals(
             BuildConfig.VERSION_NAME.substringBefore("-debug"),
             UpdateHistory.currentVersion(),
@@ -74,19 +85,19 @@ class UpdateHistoryTest {
 
     @Test
     fun currentEntryResolvesTheInstalledVersionAndFallsBackForAheadVersions() {
-        assertEquals("1.3.0", UpdateHistory.currentEntry().version)
-        assertEquals("1.3.0", UpdateHistory.currentEntry("1.3.0-debug").version)
-        assertEquals("1.3.0", UpdateHistory.currentEntry("1.3.1-debug").version)
+        assertEquals("1.3.1", UpdateHistory.currentEntry().version)
+        assertEquals("1.3.1", UpdateHistory.currentEntry("1.3.1-debug").version)
+        assertEquals("1.3.1", UpdateHistory.currentEntry("1.3.2-debug").version)
         assertFalse(UpdateHistory.currentEntry().notes.isEmpty())
     }
 
     @Test
     fun initialExpandedVersionDefaultsToCurrentAndHonoursARequestedTarget() {
-        assertEquals("1.3.0", UpdateHistory.initialExpandedVersionFor("1.3.0"))
-        assertEquals("1.2.2", UpdateHistory.initialExpandedVersionFor("1.3.0", "1.2.2"))
-        assertEquals("1.3.0", UpdateHistory.initialExpandedVersionFor("1.3.0", "1.3.0"))
+        assertEquals("1.3.1", UpdateHistory.initialExpandedVersionFor("1.3.1"))
+        assertEquals("1.3.0", UpdateHistory.initialExpandedVersionFor("1.3.1", "1.3.0"))
+        assertEquals("1.3.1", UpdateHistory.initialExpandedVersionFor("1.3.1", "1.3.1"))
         // Unknown targets fall back to the current release instead of expanding nothing.
-        assertEquals("1.3.0", UpdateHistory.initialExpandedVersionFor("1.3.0", "9.9.9"))
+        assertEquals("1.3.1", UpdateHistory.initialExpandedVersionFor("1.3.1", "9.9.9"))
         // A version that is not in the bundled history collapses everything.
         assertNull(UpdateHistory.initialExpandedVersionFor("9.9.9"))
     }

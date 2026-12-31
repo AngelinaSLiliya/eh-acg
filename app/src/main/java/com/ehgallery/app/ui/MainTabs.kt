@@ -266,11 +266,10 @@ internal fun MainTabsHost(
                         Routes.HOME -> HomeRoute(
                             repository = repository,
                             prefs = prefs,
-                            onOpenGallery = onOpenGallery,
-                            onOpenLogin = onOpenLogin,
-                            onOpenSettings = { onTabSelected(Routes.SETTINGS) },
-                            onOpenSearch = onOpenSearchNew,
-                            isSelected = selectedTab == Routes.HOME,
+                onOpenGallery = onOpenGallery,
+                onOpenLogin = onOpenLogin,
+                onOpenSettings = { onTabSelected(Routes.SETTINGS) },
+                isSelected = selectedTab == Routes.HOME,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Routes.SEARCH -> SearchRoute(

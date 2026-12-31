@@ -15,6 +15,14 @@ const val UPDATE_DEFAULT_REPO = "eh-acg"
 const val UPDATE_DEFAULT_API_BASE_URL = "https://api.github.com"
 
 /**
+ * Number of releases requested from the GitHub release-list endpoint when
+ * routing around a release whose `minFromVersionCode` is newer than the
+ * running client. The public repository has few releases; pagination is
+ * intentionally not implemented yet.
+ */
+const val UPDATE_RELEASES_PER_PAGE = 30
+
+/**
  * Configuration for the in-app updater.
  *
  * The default values point at the public `AngelinaSLiliya/eh-acg` repository
@@ -41,6 +49,13 @@ data class UpdateConfig(
     val releasesLatestUrl: String
         get() = "${apiBaseUrl.trim().trimEnd('/')}/repos/${owner.trim()}/${repo.trim()}/releases/latest"
 
+    /**
+     * `GET` URL for the published release list, newest first. Used only by
+     * version routing when the latest release is gated for this client.
+     */
+    val releasesUrl: String
+        get() = "${apiBaseUrl.trim().trimEnd('/')}/repos/${owner.trim()}/${repo.trim()}/releases?per_page=$UPDATE_RELEASES_PER_PAGE"
+
     private companion object {
         val PLACEHOLDERS = setOf(
             "owner",
@@ -64,6 +79,10 @@ data class UpdateConfig(
  * comparison of [versionName]. [sha256] is null when no valid checksum could
  * be resolved, and the downloader refuses such a release. [downloadUrl] is the
  * APK asset's `browser_download_url`.
+ *
+ * [minFromVersionCode] is the minimum installed `versionCode` allowed to jump
+ * directly to this release. `0` (also the default for old cached JSON without
+ * the field) means unrestricted, preserving the pre-routing behavior.
  */
 @Serializable
 data class UpdateRelease(
@@ -77,6 +96,7 @@ data class UpdateRelease(
     val htmlUrl: String = "",
     val publishedAt: String = "",
     val downloadUrl: String = "",
+    val minFromVersionCode: Int = 0,
 )
 
 /** JSON (de)serialization for the cached "last known release" preference. */
@@ -224,10 +244,14 @@ sealed interface UpdateCheckResult {
  * `AppPreferences` so the updater can be injected/unit-tested with
  * [InMemoryUpdatePreferences]; production uses [SharedPrefsUpdatePreferences].
  *
- * `cachedReleaseJson` is the last known release (as JSON). It lets a `304 Not
- * Modified` response still re-evaluate the cached release: "later" prompts can
- * reappear after the 24h startup throttle while "ignored" versions stay
- * suppressed through [skippedVersion].
+ * `cachedReleaseJson` is the release currently selected for this client (the
+ * latest release, or the routed intermediate release) and
+ * `cachedLatestReleaseJson` is the last raw `releases/latest` release. Both are
+ * JSON. They let a `304 Not Modified` response re-evaluate the release:
+ * "later" prompts can reappear after the 24h startup throttle while "ignored"
+ * versions stay suppressed through [skippedVersion]. Keeping the raw latest
+ * separately means a gated latest is offered as soon as the app has upgraded
+ * to the intermediate release, without another release-list query.
  */
 interface UpdatePreferences {
     /** Wall-clock time (ms) of the last network check attempt. */
@@ -248,8 +272,14 @@ interface UpdatePreferences {
     /** Epoch ms before which checks should back off after a 403/429. */
     var rateLimitedUntilMs: Long
 
-    /** JSON of the last known [UpdateRelease]; see the interface KDoc. */
+    /** JSON of the release selected for this client (latest or routed intermediate). */
     var cachedReleaseJson: String?
+
+    /**
+     * JSON of the last raw `releases/latest` [UpdateRelease]. Missing in older
+     * preference files; callers fall back to [cachedReleaseJson].
+     */
+    var cachedLatestReleaseJson: String?
 }
 
 /**
@@ -294,6 +324,10 @@ class SharedPrefsUpdatePreferences(context: Context) : UpdatePreferences {
         get() = prefs.getString(KEY_CACHED_RELEASE_JSON, null)
         set(value) = putOptionalString(KEY_CACHED_RELEASE_JSON, value)
 
+    override var cachedLatestReleaseJson: String?
+        get() = prefs.getString(KEY_CACHED_LATEST_RELEASE_JSON, null)
+        set(value) = putOptionalString(KEY_CACHED_LATEST_RELEASE_JSON, value)
+
     private fun putOptionalString(key: String, value: String?) {
         prefs.edit().apply {
             if (value.isNullOrBlank()) remove(key) else putString(key, value)
@@ -309,6 +343,7 @@ class SharedPrefsUpdatePreferences(context: Context) : UpdatePreferences {
         const val KEY_LAST_NOTIFIED_VERSION = "update_last_notified_version"
         const val KEY_RATE_LIMITED_UNTIL_MS = "update_rate_limited_until_ms"
         const val KEY_CACHED_RELEASE_JSON = "update_cached_release_json"
+        const val KEY_CACHED_LATEST_RELEASE_JSON = "update_cached_latest_release_json"
     }
 }
 
@@ -321,4 +356,5 @@ class InMemoryUpdatePreferences(
     override var lastNotifiedVersion: String? = null,
     override var rateLimitedUntilMs: Long = 0L,
     override var cachedReleaseJson: String? = null,
+    override var cachedLatestReleaseJson: String? = null,
 ) : UpdatePreferences

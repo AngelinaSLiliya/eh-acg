@@ -199,8 +199,8 @@ fun ReaderRoute(
     LaunchedEffect(contentReady, readerModePrompted) {
         if (contentReady && !readerModePrompted) showModeDialog = true
     }
-    val offlineNoticeText = remember(ui.offline, ui.offlineDirect, ui.totalPages, ui.downloadedCount) {
-        if (ui.offline) {
+    val offlineNoticeText = remember(ui.offline, ui.offlineDirect, ui.localOnly, ui.totalPages, ui.downloadedCount) {
+        if (ui.offline && !ui.localOnly) {
             ReaderOfflineNotice.text(ui.offlineDirect, ui.totalPages, ui.downloadedCount)
         } else {
             null
@@ -233,7 +233,7 @@ fun ReaderRoute(
     // Bottom snackbar explaining why the reader is showing local pages only.
     // Keyed on the offline state (not on currentPage), plus the shown flag, so
     // it fires exactly once when the offline reading session becomes ready.
-    LaunchedEffect(contentReady, ui.offline, ui.offlineDirect, ui.totalPages, ui.downloadedCount, showModeDialog) {
+    LaunchedEffect(contentReady, ui.offline, ui.offlineDirect, ui.localOnly, ui.totalPages, ui.downloadedCount, showModeDialog) {
         val text = offlineNoticeText
         if (contentReady && ui.offline && text != null && !offlineNoticeShown && !showModeDialog) {
             offlineNoticeShown = true
@@ -424,24 +424,31 @@ fun ReaderRoute(
     // Favorite sheet hosted in the reader: choose folder/note or remove without
     // leaving the reading screen. The gallery detail screen syncs its state
     // from the repository cache after returning.
-    FavoriteSheet(
-        sheet = ui.sheet,
-        galleryTitle = ui.title.ifBlank { "当前画廊" },
-        onDismiss = vm::dismissFavoriteSheet,
-        onSelectCategory = vm::selectSheetCategory,
-        onNoteChange = vm::onSheetNoteChange,
-        onSave = vm::saveFavorite,
-        onRemove = vm::removeFavoriteFromSheet,
-    )
+    if (!ui.localOnly) {
+        FavoriteSheet(
+            sheet = ui.sheet,
+            galleryTitle = ui.title.ifBlank { "当前画廊" },
+            onDismiss = vm::dismissFavoriteSheet,
+            onSelectCategory = vm::selectSheetCategory,
+            onNoteChange = vm::onSheetNoteChange,
+            onSave = vm::saveFavorite,
+            onRemove = vm::removeFavoriteFromSheet,
+        )
+    }
 
     if (showDeleteDownloadDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDownloadDialog = false },
-            title = { Text("删除本地下载？") },
+            title = { Text(if (ui.localOnly) "删除本地导入？" else "删除本地下载？") },
             text = {
                 Text(
-                    "将删除本机保存的 ${download?.downloadedPages ?: 0} 页图片。" +
-                        "删除后这些页面需要联网重新加载；不影响站点收藏与历史记录。",
+                    if (ui.localOnly) {
+                        "将删除应用内保存的 ${download?.downloadedPages ?: 0} 页本地导入副本，并清除对应阅读记录；" +
+                            "原 EHV / 源目录文件不受影响。删除后无法继续阅读，且无法撤销。"
+                    } else {
+                        "将删除本机保存的 ${download?.downloadedPages ?: 0} 页图片。" +
+                            "删除后这些页面需要联网重新加载；不影响站点收藏与历史记录。"
+                    },
                 )
             },
             confirmButton = {
@@ -449,6 +456,9 @@ fun ReaderRoute(
                     onClick = {
                         showDeleteDownloadDialog = false
                         repository.deleteDownload(gid, token)
+                        // Imported content has no network fallback: leave the reader
+                        // instead of letting later page turns re-create a stale history record.
+                        if (ui.localOnly) onBack()
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 ) {
@@ -768,12 +778,14 @@ private fun ReaderTopChrome(
                     modifier = Modifier.padding(start = 2.dp, end = 2.dp),
                 )
             }
-            IconButton(onClick = onFavorite) {
-                Icon(
-                    imageVector = if (favorited) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = if (favorited) "已收藏，点击管理收藏" else "收藏",
-                    tint = if (favorited) Color(0xFFFF7A9A) else ReaderCream,
-                )
+            if (!ui.localOnly) {
+                IconButton(onClick = onFavorite) {
+                    Icon(
+                        imageVector = if (favorited) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (favorited) "已收藏，点击管理收藏" else "收藏",
+                        tint = if (favorited) Color(0xFFFF7A9A) else ReaderCream,
+                    )
+                }
             }
             Text(
                 text = "${ui.currentPage + 1} / ${ui.totalPages}",
@@ -847,47 +859,62 @@ private fun ReaderTopChrome(
                     HorizontalDivider()
                     val dlTotal = download?.totalPages?.takeIf { it > 0 } ?: ui.totalPages
                     val dlDone = download?.downloadedPages ?: 0
-                    when {
-                        download?.isActive == true -> DropdownMenuItem(
-                            text = { Text("取消下载（$dlDone / $dlTotal）") },
-                            onClick = {
-                                onMenuExpandedChange(false)
-                                onCancelDownload()
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Close, contentDescription = null)
-                            },
-                        )
-                        download?.isComplete == true -> DropdownMenuItem(
-                            text = { Text("已下载 $dlDone 页 · 删除下载") },
-                            onClick = {
-                                onMenuExpandedChange(false)
-                                onDeleteDownload()
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.DownloadDone, contentDescription = null)
-                            },
-                        )
-                        dlDone > 0 -> DropdownMenuItem(
-                            text = { Text("继续下载（$dlDone / $dlTotal）") },
-                            onClick = {
-                                onMenuExpandedChange(false)
-                                onDownload()
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Download, contentDescription = null)
-                            },
-                        )
-                        else -> DropdownMenuItem(
-                            text = { Text("下载本地（离线阅读）") },
-                            onClick = {
-                                onMenuExpandedChange(false)
-                                onDownload()
-                            },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Download, contentDescription = null)
-                            },
-                        )
+                    if (ui.localOnly || download?.imported == true) {
+                        if (download != null) {
+                            DropdownMenuItem(
+                                text = { Text("本地导入 $dlDone 页 · 删除导入") },
+                                onClick = {
+                                    onMenuExpandedChange(false)
+                                    onDeleteDownload()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.DownloadDone, contentDescription = null)
+                                },
+                            )
+                        }
+                    } else {
+                        when {
+                            download?.isActive == true -> DropdownMenuItem(
+                                text = { Text("取消下载（$dlDone / $dlTotal）") },
+                                onClick = {
+                                    onMenuExpandedChange(false)
+                                    onCancelDownload()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Close, contentDescription = null)
+                                },
+                            )
+                            download?.isComplete == true -> DropdownMenuItem(
+                                text = { Text("已下载 $dlDone 页 · 删除下载") },
+                                onClick = {
+                                    onMenuExpandedChange(false)
+                                    onDeleteDownload()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.DownloadDone, contentDescription = null)
+                                },
+                            )
+                            dlDone > 0 -> DropdownMenuItem(
+                                text = { Text("继续下载（$dlDone / $dlTotal）") },
+                                onClick = {
+                                    onMenuExpandedChange(false)
+                                    onDownload()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Download, contentDescription = null)
+                                },
+                            )
+                            else -> DropdownMenuItem(
+                                text = { Text("下载本地（离线阅读）") },
+                                onClick = {
+                                    onMenuExpandedChange(false)
+                                    onDownload()
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Download, contentDescription = null)
+                                },
+                            )
+                        }
                     }
                 }
             }

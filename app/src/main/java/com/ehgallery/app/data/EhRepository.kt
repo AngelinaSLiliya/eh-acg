@@ -1,6 +1,7 @@
 package com.ehgallery.app.data
 
 import android.content.Context
+import android.net.Uri
 import android.webkit.CookieManager
 import coil.ImageLoader
 import coil.request.ImageRequest
@@ -11,6 +12,9 @@ import com.ehgallery.app.data.download.DownloadManager
 import com.ehgallery.app.data.download.DownloadMeta
 import com.ehgallery.app.data.download.DownloadStore
 import com.ehgallery.app.data.download.GalleryDownloadState
+import com.ehgallery.app.data.download.ImportProgress
+import com.ehgallery.app.data.download.ImportSummary
+import com.ehgallery.app.data.download.LocalDownloadImporter
 import com.ehgallery.app.data.dedupe.DedupeRepository
 import com.ehgallery.app.data.model.AuthState
 import com.ehgallery.app.data.model.ConnectionDiagnostic
@@ -120,6 +124,12 @@ class EhRepository(
         pageProvider = { gid, token, ref -> api.galleryPage(gid, token, ref) },
         imageProvider = { url -> api.galleryImage(url) },
         previewChunkProvider = { gid, token, chunk -> api.galleryPreviewChunk(gid, token, chunk) },
+    )
+
+    private val localDownloadImporter = LocalDownloadImporter(
+        context = context.applicationContext,
+        store = downloadStore,
+        onImported = downloadManager::registerImported,
     )
 
     /** Per-gallery offline download state, keyed by "$gid/$token". */
@@ -370,15 +380,46 @@ class EhRepository(
 
     fun cancelDownload(gid: Long, token: String) = downloadManager.cancel(gid, token)
 
-    fun deleteDownload(gid: Long, token: String) = downloadManager.delete(gid, token)
+    fun deleteDownload(gid: Long, token: String) {
+        // Local imports have synthetic ids; drop their reading-history record too,
+        // since it could never be opened as an E-Hentai gallery afterwards.
+        if (downloadManager.meta(gid, token)?.imported == true) {
+            prefs.removeReadingHistory(gid, token)
+        }
+        downloadManager.delete(gid, token)
+    }
 
-    fun deleteAllDownloads() = downloadManager.deleteAll()
+    fun deleteAllDownloads() {
+        downloadManager.deleteAll()
+        prefs.readingHistory.value.filter { it.gid < 0 }.forEach { entry ->
+            prefs.removeReadingHistory(entry.gid, entry.token)
+        }
+    }
 
     fun downloadMeta(gid: Long, token: String): DownloadMeta? = downloadManager.meta(gid, token)
 
     /** Local absolute path of a downloaded page image, or null if not downloaded. */
     fun localPagePath(gid: Long, token: String, index: Int): String? =
         downloadManager.localImagePath(gid, token, index)
+
+    // ---------------------------------------------------------------------
+    // Local-only imports (SAF folder / loose images / ZIP-CBZ)
+    // ---------------------------------------------------------------------
+
+    suspend fun importLocalFolder(
+        treeUri: Uri,
+        onProgress: (ImportProgress) -> Unit = {},
+    ): ImportSummary = localDownloadImporter.importFolder(treeUri, onProgress)
+
+    suspend fun importLocalImages(
+        uris: List<Uri>,
+        onProgress: (ImportProgress) -> Unit = {},
+    ): ImportSummary = localDownloadImporter.importImages(uris, onProgress)
+
+    suspend fun importLocalArchives(
+        uris: List<Uri>,
+        onProgress: (ImportProgress) -> Unit = {},
+    ): ImportSummary = localDownloadImporter.importArchives(uris, onProgress)
 
     fun clearImageCache() {
         imageLoader.memoryCache?.clear()

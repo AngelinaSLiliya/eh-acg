@@ -66,6 +66,8 @@ data class ReaderUiState(
      * downloads while offline). No network detail request is made in that case.
      */
     val offlineDirect: Boolean = false,
+    /** True for a local-only import; suppress the “no network” explanation. */
+    val localOnly: Boolean = false,
     /**
      * Number of pages that were actually available from the local download
      * store when an offline reading session was created. Lets the route explain
@@ -159,6 +161,7 @@ class ReaderViewModel(
      * back). Page position, loaded pages and zoom are not touched.
      */
     fun onAuthChanged(loggedIn: Boolean) {
+        if (_state.value.localOnly) return
         if (loggedIn == lastSeenLoggedIn) return
         lastSeenLoggedIn = loggedIn
         refreshFavoriteState()
@@ -170,6 +173,7 @@ class ReaderViewModel(
      * a stale "not favorited" state for the rest of the reader session.
      */
     private fun refreshFavoriteState() {
+        if (_state.value.localOnly) return
         favoriteRefreshJob?.cancel()
         favoriteRefreshJob = viewModelScope.launch {
             val revBefore = repository.favoritesRevision.value
@@ -191,6 +195,7 @@ class ReaderViewModel(
     }
 
     fun retryInitial() {
+        if (_state.value.localOnly) return
         if (_state.value.loading) return
         loadDetail()
     }
@@ -328,6 +333,7 @@ class ReaderViewModel(
             error = null,
             offline = true,
             offlineDirect = direct,
+            localOnly = meta.imported,
             downloadedCount = downloaded.size,
         )
         applyLocalDownloadedPages(meta)
@@ -482,7 +488,8 @@ class ReaderViewModel(
         // Downloaded pages are read from the local file: no page HTML, no image
         // download, no prefetch. (A forced retry on a broken local image skips
         // this and fetches the page from the network instead.)
-        if (!force) {
+        val localOnly = _state.value.localOnly
+        if (!force || localOnly) {
             val localPath = repository.localPagePath(gid, token, index)
             if (localPath != null) {
                 if (existing !is PageUiState.Ready || existing.localPath != localPath) {
@@ -497,6 +504,18 @@ class ReaderViewModel(
                 }
                 return null
             }
+        }
+        // A local import has no network fallback: never turn a missing/corrupt
+        // local page into a request with the synthetic negative gid.
+        if (localOnly) {
+            if (existing !is PageUiState.Error) {
+                _state.update { s ->
+                    s.copy(
+                        pages = s.pages + (index to PageUiState.Error("本地导入的文件缺失，无法重新加载")),
+                    )
+                }
+            }
+            return null
         }
         if (force) {
             pageJobs.remove(index)?.cancel()
@@ -670,7 +689,7 @@ class ReaderViewModel(
     // ---------------------------------------------------------------------
 
     fun openFavoriteSheet() {
-        if (_state.value.loading || _state.value.error != null) return
+        if (_state.value.localOnly || _state.value.loading || _state.value.error != null) return
         sheetJob?.cancel()
         _state.update { it.copy(sheet = FavoriteSheetUiState(visible = true, loading = true)) }
         sheetJob = viewModelScope.launch {

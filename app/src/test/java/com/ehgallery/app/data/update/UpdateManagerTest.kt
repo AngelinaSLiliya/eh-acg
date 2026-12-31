@@ -65,6 +65,7 @@ class UpdateManagerTest {
         withManifest: Boolean = true,
         withSums: Boolean = false,
         etag: String = "\"etag-1\"",
+        minFromVersionCode: Int = 0,
     ) {
         val base = server.url("/downloads/").toString()
         val assets = buildList {
@@ -81,7 +82,7 @@ class UpdateManagerTest {
             MockResponse().setResponseCode(200).setHeader("ETag", etag).setBody(releaseBody),
         )
         if (withManifest) {
-            val manifest = """{"versionName":"$versionName","versionCode":$versionCode,"tag":"$tag","apkAsset":"$apkAsset","sha256":"$sha","size":${apkBytes.size},"notes":"$notes"}"""
+            val manifest = """{"versionName":"$versionName","versionCode":$versionCode,"tag":"$tag","apkAsset":"$apkAsset","sha256":"$sha","size":${apkBytes.size},"notes":"$notes","minFromVersionCode":$minFromVersionCode}"""
             server.enqueue(MockResponse().setResponseCode(200).setBody(manifest))
         }
         if (withSums) {
@@ -90,6 +91,109 @@ class UpdateManagerTest {
             )
         }
     }
+
+    /** JSON for one release in a `releases?per_page=...` list response. */
+    private fun releaseJson(
+        versionName: String,
+        versionCode: Int,
+        minFromVersionCode: Int = 0,
+        withManifest: Boolean = true,
+        withSums: Boolean = false,
+        apkAsset: String = "EH-Acg-$versionName-release.apk",
+        draft: Boolean = false,
+        prerelease: Boolean = false,
+    ): String {
+        val base = server.url("/downloads/$versionName/").toString()
+        val assets = buildList {
+            if (withManifest) add("update.json")
+            add(apkAsset)
+            if (withSums) add("SHA256SUMS.txt")
+        }
+        val assetsJson = assets.joinToString(",") { name ->
+            val size = if (name == apkAsset) apkBytes.size.toLong() else 256L
+            """{"name":"$name","size":$size,"browser_download_url":"$base$name"}"""
+        }
+        return """{"tag_name":"v$versionName","name":"EH Acg $versionName","body":"List notes $versionName","draft":$draft,"prerelease":$prerelease,"html_url":"https://github.com/AngelinaSLiliya/eh-acg/releases/tag/v$versionName","published_at":"2026-12-30T12:00:00Z","assets":[$assetsJson]}"""
+    }
+
+    /** Enqueues a 200 JSON array for the release-list routing endpoint. */
+    private fun enqueueList(vararg releases: String, etag: String? = null) {
+        val response = MockResponse().setResponseCode(200)
+            .setBody(releases.joinToString(",", prefix = "[", postfix = "]"))
+        if (etag != null) response.setHeader("ETag", etag)
+        server.enqueue(response)
+    }
+
+    /** Enqueues the `update.json` response for a routing candidate. */
+    private fun enqueueManifest(
+        versionName: String,
+        versionCode: Int,
+        minFromVersionCode: Int = 0,
+        apkAsset: String = "EH-Acg-$versionName-release.apk",
+        sha: String = apkSha,
+    ) {
+        val manifest = """{"versionName":"$versionName","versionCode":$versionCode,"tag":"v$versionName","apkAsset":"$apkAsset","sha256":"$sha","size":${apkBytes.size},"notes":"Manifest notes $versionName","minFromVersionCode":$minFromVersionCode}"""
+        server.enqueue(MockResponse().setResponseCode(200).setBody(manifest))
+    }
+
+    /**
+     * Latest release v1.3.3 (code 19) requires code >= 18, so a client on
+     * 1.3.1 (code 17) must route to v1.3.2 (code 18, gate 17). The list also
+     * contains the running v1.3.1, which is not newer.
+     */
+    private fun enqueueGatedLatestWithEligibleIntermediate() {
+        enqueueRelease(
+            versionName = "1.3.3",
+            versionCode = 19,
+            tag = "v1.3.3",
+            apkAsset = "EH-Acg-1.3.3-release.apk",
+            minFromVersionCode = 18,
+            etag = "\"latest-etag\"",
+        )
+        enqueueList(
+            releaseJson("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk"),
+            releaseJson("1.3.2", 18, minFromVersionCode = 17, apkAsset = "EH-Acg-1.3.2-release.apk"),
+            releaseJson("1.3.1", 17, minFromVersionCode = 0, apkAsset = "EH-Acg-1.3.1-release.apk"),
+        )
+        enqueueManifest("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk")
+        enqueueManifest("1.3.2", 18, minFromVersionCode = 17, apkAsset = "EH-Acg-1.3.2-release.apk")
+        enqueueManifest("1.3.1", 17, minFromVersionCode = 0, apkAsset = "EH-Acg-1.3.1-release.apk")
+    }
+
+    /**
+     * Latest release v1.3.3 (code 19) requires code >= 18; v1.3.2 also
+     * requires code >= 18 and v1.3.1 is not newer. A client on code 17 has no
+     * eligible candidate at all.
+     */
+    private fun enqueueGatedLatestWithoutEligibleIntermediate() {
+        enqueueRelease(
+            versionName = "1.3.3",
+            versionCode = 19,
+            tag = "v1.3.3",
+            apkAsset = "EH-Acg-1.3.3-release.apk",
+            minFromVersionCode = 18,
+            etag = "\"latest-etag\"",
+        )
+        enqueueList(
+            releaseJson("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk"),
+            releaseJson("1.3.2", 18, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.2-release.apk"),
+            releaseJson("1.3.1", 17, minFromVersionCode = 0, apkAsset = "EH-Acg-1.3.1-release.apk"),
+        )
+        enqueueManifest("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk")
+        enqueueManifest("1.3.2", 18, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.2-release.apk")
+        enqueueManifest("1.3.1", 17, minFromVersionCode = 0, apkAsset = "EH-Acg-1.3.1-release.apk")
+    }
+
+    private fun gatedCachedRelease() = UpdateRelease(
+        versionName = "1.3.3",
+        versionCode = 19,
+        tag = "v1.3.3",
+        apkAsset = "EH-Acg-1.3.3-release.apk",
+        sha256 = apkSha,
+        size = apkBytes.size.toLong(),
+        notes = "Gated latest",
+        minFromVersionCode = 18,
+    )
 
     private fun manager(
         prefs: InMemoryUpdatePreferences = InMemoryUpdatePreferences(),
@@ -777,6 +881,443 @@ class UpdateManagerTest {
         assertNull(prefs.skippedVersion)
         assertTrue(manager.state.value is UpdateState.Installing)
         assertTrue(apk.isFile)
+    }
+
+    @Test
+    fun gatedLatestRoutesToHighestEligibleIntermediateAndCachesSelection() = runBlocking {
+        val prefs = InMemoryUpdatePreferences()
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueGatedLatestWithEligibleIntermediate()
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        val available = manager.state.value as UpdateState.Available
+        assertEquals("1.3.2", available.release.versionName)
+        assertEquals(18, available.release.versionCode)
+        assertEquals(17, available.release.minFromVersionCode)
+        assertEquals("EH-Acg-1.3.2-release.apk", available.release.apkAsset)
+        assertEquals(apkSha, available.release.sha256)
+        assertEquals("v1.3.2", available.release.tag)
+        assertEquals("1.3.2", prefs.lastNotifiedVersion)
+        // The latest response's ETag is kept; the selected intermediate is cached.
+        assertEquals("\"latest-etag\"", prefs.etag)
+        val cached = UpdateReleaseCodec.decode(prefs.cachedReleaseJson)
+        assertEquals("1.3.2", cached?.versionName)
+        assertEquals(18, cached?.versionCode)
+        assertEquals(17, cached?.minFromVersionCode)
+        // The raw latest release is kept separately for 304 re-evaluation.
+        val cachedLatest = UpdateReleaseCodec.decode(prefs.cachedLatestReleaseJson)
+        assertEquals("1.3.3", cachedLatest?.versionName)
+        assertEquals(18, cachedLatest?.minFromVersionCode)
+
+        assertEquals(6, server.requestCount)
+        assertEquals("/repos/AngelinaSLiliya/eh-acg/releases/latest", server.takeRequest().path)
+        assertEquals("/downloads/update.json", server.takeRequest().path)
+        val listRequest = server.takeRequest()
+        assertEquals(
+            "/repos/AngelinaSLiliya/eh-acg/releases?per_page=30",
+            listRequest.path,
+        )
+        assertEquals("EH-Acg/1.3.1", listRequest.getHeader("User-Agent"))
+        assertNull(listRequest.getHeader("If-None-Match"))
+        assertEquals("/downloads/1.3.3/update.json", server.takeRequest().path)
+        assertEquals("/downloads/1.3.2/update.json", server.takeRequest().path)
+        assertEquals("/downloads/1.3.1/update.json", server.takeRequest().path)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun routedIntermediateIsReusedOn304WithoutExtraReleaseListRequest() = runBlocking {
+        val prefs = InMemoryUpdatePreferences()
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueGatedLatestWithEligibleIntermediate()
+        assertTrue(manager.checkForUpdates(manual = false) is UpdateCheckResult.UpdateAvailable)
+        manager.dismiss()
+        repeat(6) { server.takeRequest() }
+
+        now += UpdateManager.STARTUP_CHECK_INTERVAL_MS + 1L
+        server.enqueue(MockResponse().setResponseCode(304).setHeader("ETag", "\"latest-etag\""))
+        val retry = manager.checkForUpdates(manual = false)
+
+        assertTrue(retry is UpdateCheckResult.UpdateAvailable)
+        val available = manager.state.value as UpdateState.Available
+        assertEquals("1.3.2", available.release.versionName)
+        assertEquals(7, server.requestCount)
+        val conditional = server.takeRequest()
+        assertEquals("/repos/AngelinaSLiliya/eh-acg/releases/latest", conditional.path)
+        assertEquals("\"latest-etag\"", conditional.getHeader("If-None-Match"))
+    }
+
+    @Test
+    fun afterUpgradingToCachedIntermediate304OffersNewlyReachableLatestWithoutListRequest() =
+        runBlocking {
+            val intermediate = gatedCachedRelease().copy(
+                versionName = "1.3.2",
+                versionCode = 18,
+                tag = "v1.3.2",
+                apkAsset = "EH-Acg-1.3.2-release.apk",
+                minFromVersionCode = 17,
+            )
+            val latest = gatedCachedRelease()
+            val prefs = InMemoryUpdatePreferences(
+                etag = "\"latest-etag\"",
+                lastCheckMs = now - UpdateManager.STARTUP_CHECK_INTERVAL_MS - 1L,
+                cachedReleaseJson = UpdateReleaseCodec.encode(intermediate),
+                cachedLatestReleaseJson = UpdateReleaseCodec.encode(latest),
+            )
+            val manager = manager(
+                prefs = prefs,
+                currentVersionName = "1.3.2",
+                currentVersionCode = 18,
+            )
+            server.enqueue(MockResponse().setResponseCode(304).setHeader("ETag", "\"latest-etag\""))
+
+            val result = manager.checkForUpdates(manual = false)
+
+            assertTrue(result is UpdateCheckResult.UpdateAvailable)
+            val available = manager.state.value as UpdateState.Available
+            assertEquals("1.3.3", available.release.versionName)
+            assertEquals(19, available.release.versionCode)
+            assertEquals(18, available.release.minFromVersionCode)
+            assertEquals("1.3.3", UpdateReleaseCodec.decode(prefs.cachedReleaseJson)?.versionName)
+            assertEquals(
+                "1.3.3",
+                UpdateReleaseCodec.decode(prefs.cachedLatestReleaseJson)?.versionName,
+            )
+            // Only the conditional latest request: no release-list query.
+            assertEquals(1, server.requestCount)
+            val request = server.takeRequest()
+            assertEquals("/repos/AngelinaSLiliya/eh-acg/releases/latest", request.path)
+            assertEquals("\"latest-etag\"", request.getHeader("If-None-Match"))
+        }
+
+    @Test
+    fun noEligibleIntermediateOnManualCheckReportsNotFoundAndNeverOffersLatest() = runBlocking {
+        val prefs = InMemoryUpdatePreferences()
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueGatedLatestWithoutEligibleIntermediate()
+
+        val result = manager.checkForUpdates(manual = true)
+
+        assertTrue(result is UpdateCheckResult.Failed)
+        val failure = result as UpdateCheckResult.Failed
+        assertFalse(failure.silent)
+        assertEquals(UpdateErrorKind.NOT_FOUND, failure.kind)
+        assertEquals(UPDATE_NO_ELIGIBLE_MESSAGE, failure.message)
+        val state = manager.state.value
+        assertTrue(state is UpdateState.Error)
+        val error = state as UpdateState.Error
+        assertEquals(UpdateErrorKind.NOT_FOUND, error.kind)
+        assertEquals(UPDATE_NO_ELIGIBLE_MESSAGE, error.message)
+        assertTrue(error.manual)
+        assertNull(error.release)
+        assertNull(prefs.lastNotifiedVersion)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun noEligibleIntermediateOnStartupIsSilentAndNeverOffersLatest() = runBlocking {
+        val prefs = InMemoryUpdatePreferences()
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueGatedLatestWithoutEligibleIntermediate()
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertTrue(result is UpdateCheckResult.Failed)
+        val failure = result as UpdateCheckResult.Failed
+        assertTrue(failure.silent)
+        assertEquals(UpdateErrorKind.NOT_FOUND, failure.kind)
+        assertEquals(UPDATE_NO_ELIGIBLE_MESSAGE, failure.message)
+        assertEquals(UpdateState.Idle, manager.state.value)
+        assertNull(prefs.lastNotifiedVersion)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun latestWithoutGateKeepsOriginalLatestOnlyHttpSequence() = runBlocking {
+        val manager = manager(currentVersionName = "1.3.1", currentVersionCode = 17)
+        enqueueRelease(
+            versionName = "1.3.2",
+            versionCode = 18,
+            apkAsset = "EH-Acg-1.3.2-release.apk",
+            minFromVersionCode = 0,
+        )
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        assertEquals(
+            "1.3.2",
+            (manager.state.value as UpdateState.Available).release.versionName,
+        )
+        assertEquals(2, server.requestCount)
+        assertEquals("/repos/AngelinaSLiliya/eh-acg/releases/latest", server.takeRequest().path)
+        assertEquals("/downloads/update.json", server.takeRequest().path)
+    }
+
+    @Test
+    fun latestWithGateAtOrBelowCurrentCodeKeepsOriginalLatestOnlyHttpSequence() = runBlocking {
+        val manager = manager(currentVersionName = "1.3.1", currentVersionCode = 17)
+        enqueueRelease(
+            versionName = "1.3.2",
+            versionCode = 18,
+            apkAsset = "EH-Acg-1.3.2-release.apk",
+            minFromVersionCode = 17,
+        )
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        assertEquals(2, server.requestCount)
+        assertEquals("/repos/AngelinaSLiliya/eh-acg/releases/latest", server.takeRequest().path)
+        assertEquals("/downloads/update.json", server.takeRequest().path)
+    }
+
+    @Test
+    fun gatedLatestThatIsNotNewerDoesNotRoute() = runBlocking {
+        val manager = manager(currentVersionName = "1.3.2", currentVersionCode = 18)
+        enqueueRelease(
+            versionName = "1.3.2",
+            versionCode = 18,
+            apkAsset = "EH-Acg-1.3.2-release.apk",
+            minFromVersionCode = 99,
+        )
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertEquals(UpdateCheckResult.UpToDate, result)
+        assertTrue(manager.state.value is UpdateState.UpToDate)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun autoDownloadUsesSelectedIntermediateRelease() = runBlocking {
+        val dir = temp.newFolder("auto-routed")
+        val downloader = successDownloader(dir)
+        val prefs = InMemoryUpdatePreferences(autoDownload = true)
+        val manager = manager(
+            prefs = prefs,
+            downloader = downloader,
+            downloadDir = dir,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueGatedLatestWithEligibleIntermediate()
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        assertEquals(1, downloader.calls)
+        assertEquals("1.3.2", downloader.lastRelease?.versionName)
+        val state = manager.state.value
+        assertTrue(state is UpdateState.ReadyToInstall)
+        assertEquals("1.3.2", (state as UpdateState.ReadyToInstall).release.versionName)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun skippedIntermediateIsNotOfferedOrAutoDownloaded() = runBlocking {
+        val downloader = FakeDownloader()
+        val prefs = InMemoryUpdatePreferences(
+            skippedVersion = "1.3.2",
+            autoDownload = true,
+        )
+        val manager = manager(
+            prefs = prefs,
+            downloader = downloader,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueGatedLatestWithEligibleIntermediate()
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertEquals(UpdateCheckResult.Skipped, result)
+        val state = manager.state.value
+        assertTrue(state is UpdateState.Skipped)
+        assertEquals("1.3.2", (state as UpdateState.Skipped).release.versionName)
+        assertEquals(0, downloader.calls)
+        assertNull(prefs.lastNotifiedVersion)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun skipVersionAfterRoutingTargetsTheSelectedIntermediateRelease() = runBlocking {
+        val prefs = InMemoryUpdatePreferences()
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueGatedLatestWithEligibleIntermediate()
+        assertTrue(manager.checkForUpdates(manual = false) is UpdateCheckResult.UpdateAvailable)
+
+        manager.skipVersion("v1.3.2")
+
+        assertEquals("1.3.2", prefs.skippedVersion)
+        val state = manager.state.value
+        assertTrue(state is UpdateState.Skipped)
+        val skipped = state as UpdateState.Skipped
+        assertEquals("1.3.2", skipped.release.versionName)
+        assertEquals(18, skipped.release.versionCode)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test
+    fun cachedGatedReleaseOn304IsRoutedAndNeverOffered() = runBlocking {
+        val prefs = InMemoryUpdatePreferences(
+            etag = "\"latest-etag\"",
+            lastCheckMs = now - UpdateManager.STARTUP_CHECK_INTERVAL_MS - 1L,
+            cachedReleaseJson = UpdateReleaseCodec.encode(gatedCachedRelease()),
+        )
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        server.enqueue(MockResponse().setResponseCode(304).setHeader("ETag", "\"latest-etag\""))
+        enqueueList(
+            releaseJson("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk"),
+            releaseJson("1.3.2", 18, minFromVersionCode = 17, apkAsset = "EH-Acg-1.3.2-release.apk"),
+        )
+        enqueueManifest("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk")
+        enqueueManifest("1.3.2", 18, minFromVersionCode = 17, apkAsset = "EH-Acg-1.3.2-release.apk")
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        val available = manager.state.value as UpdateState.Available
+        assertEquals("1.3.2", available.release.versionName)
+        assertEquals("1.3.2", UpdateReleaseCodec.decode(prefs.cachedReleaseJson)?.versionName)
+        assertEquals("\"latest-etag\"", prefs.etag)
+        assertEquals(4, server.requestCount)
+        assertEquals("/repos/AngelinaSLiliya/eh-acg/releases/latest", server.takeRequest().path)
+        assertEquals(
+            "/repos/AngelinaSLiliya/eh-acg/releases?per_page=30",
+            server.takeRequest().path,
+        )
+        assertEquals("/downloads/1.3.3/update.json", server.takeRequest().path)
+        assertEquals("/downloads/1.3.2/update.json", server.takeRequest().path)
+    }
+
+    @Test
+    fun cachedGatedReleaseOn304WithoutEligibleCandidateReportsNotFound() = runBlocking {
+        val prefs = InMemoryUpdatePreferences(
+            etag = "\"latest-etag\"",
+            lastCheckMs = now - 60_000L,
+            cachedReleaseJson = UpdateReleaseCodec.encode(gatedCachedRelease()),
+        )
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        server.enqueue(MockResponse().setResponseCode(304).setHeader("ETag", "\"latest-etag\""))
+        enqueueList(
+            releaseJson("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk"),
+            releaseJson("1.3.1", 17, minFromVersionCode = 0, apkAsset = "EH-Acg-1.3.1-release.apk"),
+        )
+        enqueueManifest("1.3.3", 19, minFromVersionCode = 18, apkAsset = "EH-Acg-1.3.3-release.apk")
+        enqueueManifest("1.3.1", 17, minFromVersionCode = 0, apkAsset = "EH-Acg-1.3.1-release.apk")
+
+        val result = manager.checkForUpdates(manual = true)
+
+        assertTrue(result is UpdateCheckResult.Failed)
+        val failure = result as UpdateCheckResult.Failed
+        assertFalse(failure.silent)
+        assertEquals(UpdateErrorKind.NOT_FOUND, failure.kind)
+        assertEquals(UPDATE_NO_ELIGIBLE_MESSAGE, failure.message)
+        val state = manager.state.value
+        assertTrue(state is UpdateState.Error)
+        val error = state as UpdateState.Error
+        assertEquals(UpdateErrorKind.NOT_FOUND, error.kind)
+        assertNull(error.release)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun routeRateLimitPersistsBackoffAndIsVisibleOnManualCheck() = runBlocking {
+        val prefs = InMemoryUpdatePreferences()
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.3.1",
+            currentVersionCode = 17,
+        )
+        enqueueRelease(
+            versionName = "1.3.3",
+            versionCode = 19,
+            tag = "v1.3.3",
+            apkAsset = "EH-Acg-1.3.3-release.apk",
+            minFromVersionCode = 18,
+            etag = "\"latest-etag\"",
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(403)
+                .setHeader("Retry-After", "60")
+                .setHeader("X-RateLimit-Remaining", "0"),
+        )
+
+        val result = manager.checkForUpdates(manual = true)
+
+        assertTrue(result is UpdateCheckResult.Failed)
+        val failure = result as UpdateCheckResult.Failed
+        assertFalse(failure.silent)
+        assertEquals(UpdateErrorKind.RATE_LIMITED, failure.kind)
+        assertEquals(60_000L, failure.retryAfterMs)
+        val state = manager.state.value
+        assertTrue(state is UpdateState.Error)
+        assertEquals(UpdateErrorKind.RATE_LIMITED, (state as UpdateState.Error).kind)
+        assertEquals(now + 60_000L, prefs.rateLimitedUntilMs)
+        assertEquals(3, server.requestCount)
+
+        val duringBackoff = manager.checkForUpdates(manual = true)
+        assertTrue(duringBackoff is UpdateCheckResult.Failed)
+        assertEquals(
+            UpdateErrorKind.RATE_LIMITED,
+            (duringBackoff as UpdateCheckResult.Failed).kind,
+        )
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun legacyCachedReleaseJsonWithoutGateIsStillOfferedOn304() = runBlocking {
+        val legacyJson = """{"versionName":"1.2.0","versionCode":13,"tag":"v1.2.0","apkAsset":"EH-Acg-1.2.0-release.apk","sha256":"$apkSha","size":${apkBytes.size},"notes":"","htmlUrl":"","publishedAt":"","downloadUrl":"https://example.invalid/app.apk"}"""
+        val prefs = InMemoryUpdatePreferences(
+            etag = "\"etag-1\"",
+            lastCheckMs = now - UpdateManager.STARTUP_CHECK_INTERVAL_MS - 1L,
+            cachedReleaseJson = legacyJson,
+        )
+        val manager = manager(
+            prefs = prefs,
+            currentVersionName = "1.1.2",
+            currentVersionCode = 12,
+        )
+        server.enqueue(MockResponse().setResponseCode(304).setHeader("ETag", "\"etag-1\""))
+
+        val result = manager.checkForUpdates(manual = false)
+
+        assertTrue(result is UpdateCheckResult.UpdateAvailable)
+        val available = manager.state.value as UpdateState.Available
+        assertEquals("1.2.0", available.release.versionName)
+        assertEquals(0, available.release.minFromVersionCode)
+        assertEquals(1, server.requestCount)
     }
 
     private class FakeDownloader : UpdateDownloader {

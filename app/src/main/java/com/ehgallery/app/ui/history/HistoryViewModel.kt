@@ -1,14 +1,21 @@
 package com.ehgallery.app.ui.history
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.ehgallery.app.data.EhRepository
 import com.ehgallery.app.data.download.GalleryDownloadState
+import com.ehgallery.app.data.download.ImportProgress
+import com.ehgallery.app.data.download.ImportSummary
 import com.ehgallery.app.data.local.AppPreferences
 import com.ehgallery.app.data.model.ReadingHistoryEntry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -24,6 +31,13 @@ import java.time.format.DateTimeFormatter
 data class HistorySearchState(
     val active: Boolean = false,
     val query: String = "",
+)
+
+/** State for the SAF local-download import flow shown on the downloads segment. */
+data class ImportUiState(
+    val active: Boolean = false,
+    val progress: ImportProgress = ImportProgress(),
+    val summary: ImportSummary? = null,
 )
 
 /**
@@ -52,6 +66,13 @@ class HistoryViewModel(
 
     /** Search state of the downloads tab (independent from reading history). */
     val downloadSearch: StateFlow<HistorySearchState> = _downloadSearch.asStateFlow()
+
+    private val _importState = MutableStateFlow(ImportUiState())
+
+    /** Active progress / final summary of a local-download import. */
+    val importState: StateFlow<ImportUiState> = _importState.asStateFlow()
+
+    private var importJob: Job? = null
 
     fun openReadingSearch() {
         _readingSearch.update { it.copy(active = true) }
@@ -87,6 +108,69 @@ class HistoryViewModel(
     /** Clears the keyword but keeps the search field open. */
     fun clearDownloadQuery() {
         _downloadSearch.update { it.copy(query = "") }
+    }
+
+    fun importFolder(treeUri: Uri) {
+        startImport { onProgress -> repository.importLocalFolder(treeUri, onProgress) }
+    }
+
+    fun importImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        startImport { onProgress -> repository.importLocalImages(uris, onProgress) }
+    }
+
+    fun importArchives(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        startImport { onProgress -> repository.importLocalArchives(uris, onProgress) }
+    }
+
+    fun cancelImport() {
+        importJob?.cancel()
+    }
+
+    fun clearImportSummary() {
+        _importState.update { it.copy(summary = null) }
+    }
+
+    private fun startImport(block: suspend ((ImportProgress) -> Unit) -> ImportSummary) {
+        if (_importState.value.active) return
+        _importState.value = ImportUiState(
+            active = true,
+            progress = ImportProgress(currentTitle = "准备导入…"),
+        )
+        importJob = viewModelScope.launch {
+            try {
+                val summary = block { progress ->
+                    _importState.update { it.copy(progress = progress) }
+                }
+                _importState.value = ImportUiState(
+                    active = false,
+                    progress = _importState.value.progress,
+                    summary = summary,
+                )
+            } catch (e: CancellationException) {
+                val p = _importState.value.progress
+                _importState.value = ImportUiState(
+                    active = false,
+                    progress = p,
+                    summary = ImportSummary(
+                        imported = p.imported,
+                        skipped = p.skipped,
+                        failed = p.failed,
+                        cancelled = true,
+                    ),
+                )
+                throw e
+            } catch (e: Throwable) {
+                _importState.value = ImportUiState(
+                    active = false,
+                    progress = _importState.value.progress,
+                    summary = ImportSummary(error = e.message?.takeIf { it.isNotBlank() } ?: "未知错误"),
+                )
+            } finally {
+                importJob = null
+            }
+        }
     }
 
     fun removeReading(gid: Long, token: String) {

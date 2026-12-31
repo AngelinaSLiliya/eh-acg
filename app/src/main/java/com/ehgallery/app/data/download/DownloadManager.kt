@@ -50,30 +50,48 @@ class DownloadManager(
         val initial = HashMap<String, GalleryDownloadState>()
         for (meta in store.allMetas()) {
             val key = downloadKey(meta.gid, meta.token)
-            val total = meta.totalPages.coerceAtLeast(meta.pageFiles.size)
-            val count = meta.pageFiles.size
-            initial[key] = GalleryDownloadState(
-                gid = meta.gid,
-                token = meta.token,
-                status = if (total > 0 && count >= total) DownloadStatus.COMPLETED else DownloadStatus.PARTIAL,
-                title = meta.title,
-                category = meta.category,
-                totalPages = total,
-                downloadedPages = count,
-                bytes = store.dirSize(meta.gid, meta.token),
-                thumbUrl = meta.thumbUrl,
-                updatedAt = meta.updatedAt,
-            )
+            initial[key] = stateFromMeta(meta)
         }
         _states.value = initial
     }
 
-    fun state(gid: Long, token: String): GalleryDownloadState =
-        _states.value[downloadKey(gid, token)] ?: GalleryDownloadState(
-            gid = gid,
-            token = token,
-            category = store.meta(gid, token)?.category,
+    private fun stateFromMeta(meta: DownloadMeta): GalleryDownloadState {
+        val total = meta.totalPages.coerceAtLeast(meta.pageFiles.size)
+        val count = meta.pageFiles.size
+        return GalleryDownloadState(
+            gid = meta.gid,
+            token = meta.token,
+            status = if (total > 0 && count >= total) DownloadStatus.COMPLETED else DownloadStatus.PARTIAL,
+            title = meta.title,
+            category = meta.category,
+            totalPages = total,
+            downloadedPages = count,
+            bytes = store.dirSize(meta.gid, meta.token),
+            thumbUrl = meta.thumbUrl,
+            updatedAt = meta.updatedAt,
+            imported = meta.imported,
+            localCoverPath = if (meta.imported) {
+                meta.pageFiles.keys.minOrNull()?.let { index -> store.localImagePath(meta.gid, meta.token, index) }
+            } else {
+                null
+            },
         )
+    }
+
+    /** Publishes a freshly imported local-only gallery to the downloads StateFlow. */
+    fun registerImported(meta: DownloadMeta) {
+        if (!meta.imported) return
+        val key = downloadKey(meta.gid, meta.token)
+        _states.update { it + (key to stateFromMeta(meta)) }
+    }
+
+    fun state(gid: Long, token: String): GalleryDownloadState =
+        _states.value[downloadKey(gid, token)] ?: store.meta(gid, token)?.let(::stateFromMeta)
+            ?: GalleryDownloadState(
+                gid = gid,
+                token = token,
+                category = store.meta(gid, token)?.category,
+            )
 
     fun meta(gid: Long, token: String): DownloadMeta? = store.meta(gid, token)
 
@@ -86,6 +104,8 @@ class DownloadManager(
      */
     fun start(gid: Long, token: String, title: String = "", totalPages: Int = 0) {
         val key = downloadKey(gid, token)
+        // Imported local-only galleries have synthetic ids and must never hit the site.
+        if (store.meta(gid, token)?.imported == true) return
         val generation: Long
         val job: Job
         synchronized(lock) {

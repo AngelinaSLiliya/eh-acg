@@ -55,6 +55,7 @@ import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import com.ehgallery.app.data.model.GalleryCategory
 import com.ehgallery.app.ui.theme.LocalIsDarkTheme
+import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
@@ -88,14 +89,16 @@ fun CoverImage(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(16.dp),
     contentScale: ContentScale = ContentScale.Crop,
+    localPath: String? = null,
 ) {
-    if (url.isBlank()) {
+    val hasLocal = !localPath.isNullOrBlank()
+    if (url.isBlank() && !hasLocal) {
         CoverFallback(modifier = modifier, shape = shape)
         return
     }
     SubcomposeAsyncImage(
         model = ImageRequest.Builder(LocalContext.current)
-            .data(url)
+            .data(if (hasLocal) File(localPath!!) else url)
             .crossfade(180)
             .build(),
         contentDescription = contentDescription,

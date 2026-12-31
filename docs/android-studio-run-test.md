@@ -1,6 +1,6 @@
-# 用 Android Studio 直接运行/测试 EH Acg 1.3.0（无需互传 APK）
+# 用 Android Studio 直接运行/测试 EH Acg 1.3.1（无需互传 APK）
 
-本机已安装 Android Studio；项目位于 `C:\Users\AOC\Documents\deepseek-harness\default-workspace\eh-gallery`。1.3.0 已提交并发布到 GitHub Releases（tag `v1.3.0`），构建产物在 `dist/EH Acg-1.3.0-release.apk` / `dist/EH Acg-1.3.0-debug.apk`。你也可以不传 APK，直接在 Android Studio 里点 Run 在模拟器/真机上运行。
+本机已安装 Android Studio；项目位于 `C:\Users\AOC\Documents\deepseek-harness\default-workspace\eh-gallery`。1.3.1 已提交并发布到 GitHub Releases（tag `v1.3.1`），构建产物在 `dist/EH Acg-1.3.1-release.apk` / `dist/EH Acg-1.3.1-debug.apk`。你也可以不传 APK，直接在 Android Studio 里点 Run 在模拟器/真机上运行。
 
 ## 0. 当前已配置状态（本机已操作完成）
 
@@ -55,7 +55,10 @@
 
 ## 5. 逐项验收
 
-按 `docs/1.3.0-local-test-checklist.md` 测试。重点：
+按 `docs/1.3.1-local-test-checklist.md` 测试（1.3.0 既有功能回归见 `docs/1.3.0-local-test-checklist.md`）。重点：
+- 本地下载导入：下载页「导入」→ 先确认复制提醒 → 文件夹（EHV / EhViewer 根目录一次导入，或单本 / 普通文件夹）/ 散图多选 / ZIP-CBZ；导入后带「本地导入」标记，点开直接离线阅读；删除只删应用内副本；
+- 主页不再显示左上角搜索按钮，仍由底栏「搜索」进入；更新公告与历史版本不含该条；
+- 1.3.1 更新历史、⭐ 社区建议说明、版本分流（`minFromVersionCode`，1.3.0 旧客户端提示 1.3.1）；
 - 底栏左右滑 + 动画；设置根页可滑、子页不可滑；
 - 主页三频道 / EH 热门 / EH 排行（日/月/年/总榜）/ 中文筛选；
 - 搜索底部输入 → 上移 → 返回清空回主页；结果态再点搜索 Tab 保留结果；
@@ -68,7 +71,7 @@
 ## 6. 跑单元测试
 
 - Android Studio 里打开 `app/src/test/...` 测试文件，点类/方法旁的绿色 ▶；或 Gradle 工具窗口 → `app → Tasks → verification → testDebugUnitTest`。
-- 预期：**333 项 = 328 通过 + 5 项实时跳过**（`LiveSiteTest` 需联网才执行），0 失败。
+- 预期：**383 项 = 378 通过 + 5 项实时跳过**（`LiveSiteTest` 需联网才执行），0 失败；lint 0 Error / 33 Warning / 5 Info。
 - 注意 `app/build/test-results/testDebugUnitTest/` 结果；如果 Sync 后提示 SDK 缺失先按第 0 步安装。
 
 ## 7. 看日志 / 抓问题
@@ -82,7 +85,7 @@
 - 项目已配置本地 `keystore.properties` + `signing/eh-gallery-release.jks`（均已 gitignore，**不要提交/删除/外传**）。
 - 构建 release：Gradle 工具窗口 → `app → Tasks → build → assembleRelease`（或 Terminal 运行 `.\gradlew.bat assembleRelease`），输出 `app/build/outputs/apk/release/app-release.apk`。
 - 不要在 Android Studio 里用“Generate Signed APK”新建密钥；那会导致与现有正式包签名不同、无法覆盖安装。
-- 若要完整测试“应用内更新/系统安装器”，需要安装正式签名的 `dist/EH Acg-1.3.0-release.apk`（可 `adb install -r` 到模拟器/手机），debug 版不启用更新检查。
+- 若要完整测试“应用内更新/系统安装器”，需要安装正式签名的 `dist/EH Acg-1.3.1-release.apk`（可 `adb install -r` 到模拟器/手机），debug 版不启用更新检查。
 
 ## 9. 常见问题
 
@@ -96,9 +99,9 @@
 | 运行成旧版本 | 顶部运行配置选 `app`；debug 图标是 EH Acg Debug（与正式版可共存） |
 | 新 debug APK 报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / 签名不一致 | 手机上旧 1.3.0-debug 由已丢失的旧调试密钥签名，当前构建的调试证书不同；卸载旧 debug 后装新包（会清 debug 数据；release 签名未变可直接升级） |
 | 想看 MIUI 长截图 | 必须 Android 12+ 小米/Redmi/Poco 真机；模拟器不支持 |
-| 我不想跑工程，只想看 APK | 直接用 `adb install -r "dist\EH Acg-1.3.0-release.apk"` 或 `dist\EH Acg-1.3.0-debug.apk` |
+| 我不想跑工程，只想看 APK | 直接用 `adb install -r "dist\EH Acg-1.3.1-release.apk"` 或 `dist\EH Acg-1.3.1-debug.apk` |
 
 ## 10. 备注
 
 - `local.properties` 与 `.idea/gradle.xml` 是本地环境文件（已 gitignore），当前指向项目自带 SDK 与本地 Gradle 8.11.1；它们是本机 Android Studio 能直接 Sync/编译的原因，换机器时需按新机器环境重配。`local.properties` 不提交。
-- 1.3.0 已发布（tag `v1.3.0`，发布记录见 `docs/build-env.md` §51）；在 Android Studio 里看到工作区修改属后续开发，新的改动请另行确认后再提交。
+- 1.3.1 已发布（tag `v1.3.1`，发布记录见 `docs/build-env.md`）；1.3.0 的发布记录保留在 §51–§54。在 Android Studio 里看到工作区修改属后续开发，新的改动请另行确认后再提交。

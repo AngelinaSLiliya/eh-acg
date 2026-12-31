@@ -430,13 +430,18 @@ fun SettingsRoute(
     if (showClearDownloadsDialog) {
         val count = downloads.values.count { it.hasDownload }
         val bytes = downloads.values.sumOf { it.bytes }
+        val importedCount = downloads.values.count { it.hasDownload && it.imported }
         AlertDialog(
             onDismissRequest = { showClearDownloadsDialog = false },
             title = { Text("清除全部本地下载？") },
             text = {
                 Text(
                     "将删除本机保存的全部本地下载（$count 个画廊，约 ${formatBytes(bytes)}）。" +
-                        "删除后这些画廊需要联网重新加载；不影响登录、收藏与历史记录。",
+                        if (importedCount > 0) {
+                            "其中 $importedCount 个为本地导入，将一并删除应用内副本及对应阅读记录，不影响原 EHV / 源目录文件；其余画廊删除后需要联网重新加载。不影响登录与站点收藏。"
+                        } else {
+                            "删除后这些画廊需要联网重新加载；不影响登录、收藏与历史记录。"
+                        },
                 )
             },
             confirmButton = {

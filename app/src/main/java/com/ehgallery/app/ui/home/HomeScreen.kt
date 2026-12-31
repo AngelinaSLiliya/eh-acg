@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -96,8 +95,8 @@ enum class HomeChannel(val label: String) {
 private val EmptyHomeDedupeSnapshot = MutableStateFlow(DedupeStoreSnapshot())
 
 /**
- * 1.3.0 Home tab: left-top search button + three click-only channel buttons
- * (推荐 / EH 热门 / EH 排行) in the old search-box area.
+ * 1.3.0 Home tab: three click-only channel buttons (推荐 / EH 热门 / EH 排行)
+ * in the old search-box area.
  *
  * 推荐 keeps the personal algorithm (moving the former Search home here, with
  * its login/preference/intro cards and fallback default feed). EH 热门 is the
@@ -113,7 +112,6 @@ fun HomeRoute(
     onOpenGallery: (GalleryItem) -> Unit,
     onOpenLogin: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSearch: () -> Unit,
     isSelected: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -177,43 +175,6 @@ fun HomeRoute(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding(),
     ) {
-        // Top row: only a search button at the top-left. The full search
-        // input/filter UI lives on the Search tab (docked at the bottom first).
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                onClick = onOpenSearch,
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = "搜索",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "搜索",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.weight(1f))
-        }
         // The old search-box position now holds the three channel buttons.
         // They are click-only (no horizontal swipe) so the pager gesture stays
         // exclusive to the bottom navigation tabs.

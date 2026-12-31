@@ -135,6 +135,11 @@ data class UpdateManifest(
     val sha256: String = "",
     val size: Long = 0L,
     val notes: String = "",
+    /**
+     * Minimum installed `versionCode` that may update directly to this
+     * release. Missing in older manifests means `0` (unrestricted).
+     */
+    val minFromVersionCode: Int = 0,
 )
 
 /** Tolerant parser for the `update.json` release asset. */
